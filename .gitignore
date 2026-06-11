@@ -1,0 +1,22 @@
+# Dependencies and build output
+node_modules/
+dist/
+coverage/
+*.tsbuildinfo
+
+# Local runtime and verification artifacts
+*.log
+*.out.html
+browser-check*.png
+browser-smoke-*.png
+browser-smoke-*.json
+.verification-*.png
+vite.config.js
+vite.config.d.ts
+
+# Local browser profiles and temporary directories
+.tmp-*/
+
+# Spectra local state and generated search indexes
+.spectra/
+openspec/.vector-search.db*
