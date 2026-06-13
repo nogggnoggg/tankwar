@@ -1,0 +1,38 @@
+{
+  "mapId": "desert-base",
+  "name": "Desert Base",
+  "difficulty": "normal",
+  "arena": {
+    "width": 960,
+    "height": 640
+  },
+  "assets": {
+    "background": "background.png",
+    "preview": "preview.png"
+  },
+  "spawns": {
+    "p1": { "position": { "x": 120, "y": 520 }, "rotation": -0.5 },
+    "p2": { "position": { "x": 840, "y": 120 }, "rotation": 2.6 },
+    "p3": { "position": { "x": 120, "y": 120 }, "rotation": 0.5 },
+    "p4": { "position": { "x": 840, "y": 520 }, "rotation": -2.6 },
+    "p5": { "position": { "x": 480, "y": 100 }, "rotation": 1.57 },
+    "p6": { "position": { "x": 480, "y": 540 }, "rotation": -1.57 }
+  },
+  "obstacles": [
+    {
+      "obstacleId": "desert-base-center-wall",
+      "position": { "x": 420, "y": 280 },
+      "size": { "x": 120, "y": 80 }
+    },
+    {
+      "obstacleId": "desert-base-west-cover",
+      "position": { "x": 245, "y": 185 },
+      "size": { "x": 82, "y": 140 }
+    },
+    {
+      "obstacleId": "desert-base-east-cover",
+      "position": { "x": 633, "y": 315 },
+      "size": { "x": 82, "y": 140 }
+    }
+  ]
+}

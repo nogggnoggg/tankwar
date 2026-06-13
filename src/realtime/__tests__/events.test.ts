@@ -9,6 +9,7 @@ import {
   type ClientJoinRoomPayload,
   type ClientKickRoomPlayerPayload,
   type ClientLeaveRoomPayload,
+  type ClientMatchRecordsRequestPayload,
   type ClientMapVotePayload,
   type ClientNewSessionAgreePayload,
   type ClientNewSessionRequestPayload,
@@ -17,8 +18,10 @@ import {
   type ClientSendLobbyChatPayload,
   type ClientSetPlayerProfilePayload,
   type LobbyChatMessagePayload,
+  type MatchRecordPayload,
   type RoomNewSessionRequestSnapshot,
   type ServerMatchEndedPayload,
+  type ServerMatchRecordsStatePayload,
   type ServerLobbyErrorPayload,
   type ServerLobbyStatePayload,
   type ServerRoomClosedPayload,
@@ -49,6 +52,8 @@ describe("room realtime event contracts", () => {
     const setup = createClientSetupSnapshot(3, "training-yard", [
       "training-yard",
       "crossfire",
+      "fortress-grid",
+      "split-field",
     ]);
     const gameState = createInitialGameState();
     const newSessionRequest: RoomNewSessionRequestSnapshot = {
@@ -253,6 +258,7 @@ describe("lobby realtime event contracts", () => {
       roomName: "Alpha",
       capacity: 4,
       hostClientId: "socket-1",
+      selectedStartingMapId: "training-yard",
       participants: [
         {
           clientId: "socket-1",
@@ -300,6 +306,7 @@ describe("lobby realtime event contracts", () => {
             hostDisplayName: "Alice",
             capacity: 4,
             joinedCount: 1,
+            selectedStartingMapId: "training-yard",
             status: "waiting",
           },
         ],
@@ -323,6 +330,59 @@ describe("lobby realtime event contracts", () => {
         roomId: "room-1",
         code: "invalid-payload",
         message: "Room capacity must be 4, 5, or 6.",
+      },
+    ];
+
+    for (const payload of payloads) {
+      expect(JSON.parse(JSON.stringify(payload))).toEqual(payload);
+    }
+  });
+
+  it("defines shared match record event names", () => {
+    expect(REALTIME_EVENTS).toMatchObject({
+      CLIENT_MATCH_RECORDS_REQUEST: "client:match-records-request",
+      SERVER_MATCH_RECORDS_STATE: "server:match-records-state",
+    });
+  });
+
+  it("keeps match record request and state payloads JSON-serializable", () => {
+    const record: MatchRecordPayload = {
+      recordId: "match-alpha",
+      roomId: "alpha",
+      winnerPlayerId: "p2",
+      winnerClientId: "socket-bob",
+      participants: [
+        {
+          playerId: "p2",
+          clientId: "socket-bob",
+          displayName: "Bob",
+          score: 3,
+          placement: 1,
+        },
+        {
+          playerId: "p1",
+          clientId: "socket-alice",
+          displayName: "Alice",
+          score: 1,
+          placement: 2,
+        },
+      ],
+      startedAt: "2026-06-13T10:00:00.000Z",
+      endedAt: "2026-06-13T10:03:00.000Z",
+      durationMs: 180000,
+      finalScores: { p1: 1, p2: 3 },
+      roundsPerMap: 3,
+      endingMapId: "split-field",
+      mapCycle: 2,
+      createdAt: "2026-06-13T10:04:00.000Z",
+    };
+    const payloads: Array<
+      ClientMatchRecordsRequestPayload | ServerMatchRecordsStatePayload
+    > = [
+      { limit: 2 },
+      {
+        records: [record],
+        generatedAt: "2026-06-13T10:04:01.000Z",
       },
     ];
 

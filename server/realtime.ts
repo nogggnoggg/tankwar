@@ -4,27 +4,37 @@ import { createServer, type Server as HttpServer } from "node:http";
 import { type AddressInfo } from "node:net";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { Server as SocketIOServer } from "socket.io";
+import { Server as SocketIOServer, type Socket } from "socket.io";
 import {
   REALTIME_EVENTS,
   hasMessageText,
   type ClientHelloPayload,
+  type ClientMatchRecordsRequestPayload,
   type ClientSetupSnapshot,
   type ClientTestMessagePayload,
   type ClientToServerEvents,
   type InterServerEvents,
   type ServerClientCountPayload,
+  type ServerMatchRecordsStatePayload,
   type ServerToClientEvents,
   type SocketData,
 } from "./events";
 import { normalizeRoomSetup } from "./gameLoop";
 import { createLobbyManager, type LobbyManager } from "./lobby";
+import {
+  DEFAULT_MATCH_RECORD_LIMIT,
+  createDefaultMatchRecordRepository,
+  type MatchRecordRepository,
+} from "./matchRecords";
 import { createRoomManager, type RoomManager } from "./rooms";
+
+type RealtimeSocket = Socket<ClientToServerEvents, ServerToClientEvents, InterServerEvents, SocketData>;
 
 export interface RealtimeServerOptions {
   autoStartRoomLoop?: boolean;
   chooseTiedMap?: (tiedMapIds: ClientSetupSnapshot["selectedStartingMapId"][]) => ClientSetupSnapshot["selectedStartingMapId"];
   distDir?: string;
+  matchRecords?: MatchRecordRepository;
   roomNow?: () => Date;
   roomTickMs?: number;
 }
@@ -61,10 +71,14 @@ export function createRealtimeServer(options: RealtimeServerOptions = {}): Realt
     SocketData
   >(httpServer);
   const distDir = options.distDir ?? path.resolve(projectRoot(), "dist");
+  const matchRecords = options.matchRecords ?? createDefaultMatchRecordRepository();
+  const broadcastMatchRecords = () => broadcastMatchRecordState(io, matchRecords);
   const rooms = createRoomManager(io, {
     autoTick: options.autoStartRoomLoop,
     chooseTiedMap: options.chooseTiedMap,
+    matchRecords,
     now: options.roomNow,
+    onMatchRecordSaved: broadcastMatchRecords,
     tickMs: options.roomTickMs,
   });
   const lobby = createLobbyManager(io, {
@@ -84,7 +98,7 @@ export function createRealtimeServer(options: RealtimeServerOptions = {}): Realt
   });
 
   configureStaticAssets(app, distDir);
-  configureRealtime(io, rooms, lobby);
+  configureRealtime(io, rooms, lobby, matchRecords);
 
   return {
     app,
@@ -121,6 +135,7 @@ function configureRealtime(
   io: SocketIOServer<ClientToServerEvents, ServerToClientEvents, InterServerEvents, SocketData>,
   rooms: RoomManager,
   lobby: LobbyManager,
+  matchRecords: MatchRecordRepository,
 ): void {
   io.on("connection", (socket) => {
     broadcastClientCount(io);
@@ -151,10 +166,50 @@ function configureRealtime(
       });
     });
 
+    socket.on(
+      REALTIME_EVENTS.CLIENT_MATCH_RECORDS_REQUEST,
+      (payload: ClientMatchRecordsRequestPayload) => {
+        void emitMatchRecordState(socket, matchRecords, payload?.limit).catch((error: unknown) => {
+          console.error("Failed to read match records.", error);
+        });
+      },
+    );
+
     socket.on("disconnect", () => {
       broadcastClientCount(io);
     });
   });
+}
+
+async function emitMatchRecordState(
+  socket: RealtimeSocket,
+  matchRecords: MatchRecordRepository,
+  limit: unknown,
+): Promise<void> {
+  socket.emit(
+    REALTIME_EVENTS.SERVER_MATCH_RECORDS_STATE,
+    await createMatchRecordStatePayload(matchRecords, limit),
+  );
+}
+
+async function broadcastMatchRecordState(
+  io: SocketIOServer<ClientToServerEvents, ServerToClientEvents, InterServerEvents, SocketData>,
+  matchRecords: MatchRecordRepository,
+): Promise<void> {
+  io.emit(
+    REALTIME_EVENTS.SERVER_MATCH_RECORDS_STATE,
+    await createMatchRecordStatePayload(matchRecords, DEFAULT_MATCH_RECORD_LIMIT),
+  );
+}
+
+async function createMatchRecordStatePayload(
+  matchRecords: MatchRecordRepository,
+  limit: unknown,
+): Promise<ServerMatchRecordsStatePayload> {
+  return {
+    records: await matchRecords.readRecent(limit),
+    generatedAt: new Date().toISOString(),
+  };
 }
 
 function broadcastClientCount(
@@ -182,7 +237,7 @@ function listen(
   httpServer: HttpServer,
   options: RealtimeServerListenOptions,
 ): Promise<RealtimeServerListenResult> {
-  const host = options.host ?? "127.0.0.1";
+  const host = options.host ?? process.env.HOST ?? "127.0.0.1";
   const port = options.port ?? Number(process.env.PORT ?? 3000);
 
   return new Promise((resolve, reject) => {

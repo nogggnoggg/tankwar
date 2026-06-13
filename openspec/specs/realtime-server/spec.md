@@ -372,3 +372,232 @@ The browser realtime clients SHALL track whether the current room connection is 
 - **THEN** the frontend disconnects the spectator room socket where the browser delivers that event
 - **THEN** repeated lifecycle events do not throw an uncaught runtime error
 - **THEN** server-side disconnect cleanup remains the fallback for abrupt exits
+
+---
+### Requirement: Multiplayer Map Selection Realtime Payloads
+
+The realtime server and browser clients SHALL share JSON-compatible payload fields for multiplayer map selection. ClientSetupSnapshot MUST continue to carry roundsPerMap, selectedStartingMapId, and availableMapIds. LobbyRoomSummaryPayload and ServerRoomStagingStatePayload MUST expose the server-accepted selectedStartingMapId for each lobby-created room. Room gameplay payloads MUST keep selected map ids and available map ids serializable as MapId values.
+
+#### Scenario: Shared payloads expose selected starting map
+
+- **WHEN** server and browser code reference multiplayer lobby room payloads
+- **THEN** ClientCreateRoomPayload contains setup.selectedStartingMapId
+- **THEN** LobbyRoomSummaryPayload identifies selectedStartingMapId
+- **THEN** ServerRoomStagingStatePayload identifies selectedStartingMapId
+- **THEN** ServerRoomJoinedPayload identifies setup.selectedStartingMapId and setup.availableMapIds
+
+#### Scenario: Payloads carry the four-map catalog as ids
+
+- **WHEN** a room is created with a supported setup snapshot
+- **THEN** the setup payload availableMapIds contains training-yard, crossfire, fortress-grid, and split-field
+- **THEN** each availableMapIds entry is a serializable map id string
+- **THEN** lobby and room payloads do not include Canvas objects, DOM objects, functions, class instances, Map objects, or Set objects
+
+#### Scenario: Browser derives display metadata from map ids
+
+- **WHEN** a browser receives selectedStartingMapId fortress-grid in lobby or staging payloads
+- **THEN** the browser resolves the display name and difficulty from the local map catalog
+- **THEN** the browser displays the same map identity on room list and staging surfaces
+- **THEN** the server payload remains independent from presentation-only React state
+
+##### Example: required map-selection payload fields
+
+| Payload | Required map fields |
+| ------- | ------------------- |
+| ClientSetupSnapshot | selectedStartingMapId, availableMapIds |
+| ClientCreateRoomPayload | setup.selectedStartingMapId, setup.availableMapIds |
+| LobbyRoomSummaryPayload | selectedStartingMapId |
+| ServerRoomStagingStatePayload | selectedStartingMapId |
+| ServerRoomJoinedPayload | setup.selectedStartingMapId, setup.availableMapIds |
+| ServerMatchEndedPayload | endingMapId |
+
+<!-- @trace
+source: add-multiplayer-map-selection-new-maps
+updated: 2026-06-13
+code:
+  - src/App.tsx
+  - src/realtime/lobbyClient.ts
+  - src/styles.css
+  - server/lobby.ts
+  - src/game/types.ts
+  - src/realtime/roomClient.ts
+  - src/realtime/events.ts
+  - server/gameLoop.ts
+  - src/game/maps.ts
+  - server/rooms.ts
+tests:
+  - server/__tests__/roomGameLoop.test.ts
+  - server/__tests__/variablePlayerRoomsSpectators.test.ts
+  - src/game/__tests__/matchFlow.test.ts
+  - server/__tests__/lobbyStaging.test.ts
+  - src/game/__tests__/mapVoting.test.ts
+  - src/realtime/__tests__/events.test.ts
+  - src/realtime/__tests__/roomClient.test.ts
+  - src/realtime/__tests__/lobbyClient.test.ts
+-->
+
+---
+### Requirement: Match Records Realtime Event Contracts
+
+The realtime server and browser clients SHALL share serializable event names and payload contracts for recent match record reads. Match record events MUST extend the existing realtime contract without removing or changing lobby, room, diagnostic, or `server:match-ended` events.
+
+#### Scenario: Shared match record event names are defined
+
+- **WHEN** server and browser code reference match record events
+- **THEN** both sides use shared event names for `client:match-records-request` and `server:match-records-state`
+- **THEN** neither side duplicates hard-coded match record event strings outside the shared contract module
+
+#### Scenario: Match records request payload is serializable
+
+- **WHEN** a browser emits `client:match-records-request`
+- **THEN** the payload contains only an optional numeric limit
+- **THEN** the payload contains no room socket, lobby socket, DOM object, Canvas object, function, class instance, Map object, or Set object
+
+#### Scenario: Match records state payload is serializable
+
+- **WHEN** the server emits `server:match-records-state`
+- **THEN** the payload contains records and generatedAt
+- **THEN** every record contains recordId, roomId, winnerPlayerId, winnerClientId, participants, startedAt, endedAt, durationMs, finalScores, roundsPerMap, endingMapId, mapCycle, and createdAt
+- **THEN** the payload contains only JSON-compatible primitives, arrays, and plain objects
+
+##### Example: match record realtime payload fields
+
+| Payload | Required fields |
+| ------- | --------------- |
+| ClientMatchRecordsRequestPayload | optional limit |
+| ServerMatchRecordsStatePayload | records, generatedAt |
+| MatchRecordPayload | recordId, roomId, winnerPlayerId, winnerClientId, participants, startedAt, endedAt, durationMs, finalScores, roundsPerMap, endingMapId, mapCycle, createdAt |
+
+#### Scenario: Newly persisted records refresh connected lobby clients
+
+- **WHEN** a multiplayer room match is persisted as a new match record
+- **THEN** connected lobby clients receive `server:match-records-state` with the newest default-limit records
+- **THEN** diagnostic `server:client-count` remains unrelated to completed match count
+- **THEN** lobby room counts and active player counts remain derived from lobby and room state rather than match record state
+
+<!-- @trace
+source: add-match-records
+updated: 2026-06-13
+code:
+  - src/game/maps.ts
+  - src/RecentMatchRecordsPanel.tsx
+  - src/App.tsx
+  - server/lobby.ts
+  - server/matchRecords.ts
+  - server/realtime.ts
+  - src/game/types.ts
+  - src/realtime/lobbyClient.ts
+  - server/gameLoop.ts
+  - server/rooms.ts
+  - src/realtime/roomClient.ts
+  - src/realtime/events.ts
+  - server/events.ts
+  - src/styles.css
+tests:
+  - server/__tests__/lobbyStaging.test.ts
+  - server/__tests__/realtimeServer.test.ts
+  - server/__tests__/roomGameLoop.test.ts
+  - src/realtime/__tests__/roomClient.test.ts
+  - src/game/__tests__/matchFlow.test.ts
+  - server/__tests__/variablePlayerRoomsSpectators.test.ts
+  - src/realtime/__tests__/lobbyClient.test.ts
+  - server/__tests__/matchRecords.test.ts
+  - src/__tests__/recentMatchRecordsPanel.test.tsx
+  - src/realtime/__tests__/events.test.ts
+  - src/game/__tests__/mapVoting.test.ts
+-->
+
+---
+### Requirement: Production Socket Session Cleanup
+
+The realtime server SHALL remove stale session state for sockets that leave explicitly, disconnect during browser lifecycle handling, or time out through Socket.IO fallback processing. Socket cleanup MUST remove the socket from diagnostic socket counts, lobby player presence, staging membership, room gameplay roles, pending-player reservations, and spectator lists. Reconnecting from the same browser MUST create a fresh session unless the existing socket is still connected.
+
+#### Scenario: Explicit leave before disconnect cleans the room role
+
+- **WHEN** a browser emits the existing leave-room contract for room Alpha
+- **THEN** the realtime server removes that socket from Alpha through room role cleanup
+- **WHEN** the same socket disconnects afterward
+- **THEN** disconnect cleanup does not re-add the socket to Alpha
+- **THEN** diagnostic socket count and lobby presence do not include the disconnected socket
+
+#### Scenario: Browser lifecycle disconnect cleans session state
+
+- **WHEN** the browser delivers pagehide or beforeunload for an active multiplayer session
+- **THEN** the frontend disconnects active lobby, staging, gameplay, pending-player, or spectator sockets that exist
+- **THEN** the realtime server processes the Socket.IO disconnect event through session cleanup
+- **THEN** remaining clients receive updated lobby-state or room-state payloads when their visible state changes
+
+#### Scenario: Socket.IO timeout cleans abrupt browser close
+
+- **WHEN** a browser process closes without sending leave-room or lifecycle disconnect
+- **WHEN** Socket.IO timeout processing marks that socket disconnected
+- **THEN** the realtime server removes that socket's lobby player, staging participant, active player, pending-player, and spectator records
+- **THEN** Server Players no longer lists that socket after the cleanup broadcast
+- **THEN** Open Rooms no longer lists an empty room caused by that socket
+
+#### Scenario: Reconnect starts from fresh session state
+
+- **WHEN** a browser reconnects after its previous socket was cleaned up
+- **THEN** the server assigns a new current socket session
+- **THEN** the new session does not inherit stale room membership, pending-player reservation, spectator role, ready state, map vote, or match-ended state from the cleaned socket
+- **THEN** the player appears in lobby presence only after the current session registers its display name or default name
+
+<!-- @trace
+source: fix-production-url-and-stale-lobby-cleanup
+updated: 2026-06-13
+code:
+  - dist-server/maps/split-field/map.json
+  - public/maps/split-field/map.json
+  - src/styles.css
+  - public/maps/fortress-grid/map.json
+  - src/App.tsx
+  - zbpack.json
+  - src/game/mapPackageSchema.ts
+  - dist-server/maps/desert-base/map.json
+  - public/maps/catalog.json
+  - public/maps/desert-base/map.json
+  - tsconfig.node.json
+  - dist-server/maps/crossfire/map.json
+  - dist-server/index.js
+  - src/realtime/roomClient.ts
+  - public/maps/training-yard/map.json
+  - src/realtime/lobbyClient.ts
+  - zeabur-persistent.template.yaml
+  - scripts/zeabur-smoke.mjs
+  - server/events.ts
+  - package.json
+  - vite.server.config.ts
+  - AGENTS.md
+  - src/realtime/events.ts
+  - server/realtime.ts
+  - dist-server/maps/fortress-grid/map.json
+  - server/lobby.ts
+  - vite.server.config.js
+  - dist-server/maps/training-yard/map.json
+  - public/maps/crossfire/map.json
+  - src/game/maps.ts
+  - src/game/types.ts
+  - server/rooms.ts
+  - dist-server/maps/catalog.json
+  - vite.server.config.d.ts
+  - docs/deployment/zeabur.md
+  - CLAUDE.md
+  - server/gameLoop.ts
+  - src/RecentMatchRecordsPanel.tsx
+  - src/game/render.ts
+  - server/matchRecords.ts
+tests:
+  - src/__tests__/recentMatchRecordsPanel.test.tsx
+  - server/__tests__/roomGameLoop.test.ts
+  - src/game/__tests__/mapPackageSchema.test.ts
+  - server/__tests__/variablePlayerRoomsSpectators.test.ts
+  - src/realtime/__tests__/roomClient.test.ts
+  - src/game/__tests__/mapVoting.test.ts
+  - src/realtime/__tests__/lobbyClient.test.ts
+  - server/__tests__/lobbyStaging.test.ts
+  - src/game/__tests__/matchFlow.test.ts
+  - src/game/__tests__/render.test.ts
+  - server/__tests__/realtimeServer.test.ts
+  - server/__tests__/matchRecords.test.ts
+  - src/realtime/__tests__/events.test.ts
+-->

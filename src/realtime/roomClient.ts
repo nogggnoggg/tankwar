@@ -78,6 +78,15 @@ export function createRoomClient(options: RoomClientOptions): RoomClient {
     options.onStateChange(state);
   };
 
+  const clearRoomMembership = (): Partial<RoomClientState> => ({
+    matchEnded: null,
+    playerId: null,
+    reservedPlayerId: null,
+    role: null,
+    roomId: null,
+    roomState: null,
+  });
+
   const emitJoinRoom = (roomId: string) => {
     const normalizedRoomId = normalizeRoomId(roomId);
     if (!normalizedRoomId) {
@@ -111,6 +120,7 @@ export function createRoomClient(options: RoomClientOptions): RoomClient {
 
   socket.on("disconnect", () => {
     updateState({
+      ...clearRoomMembership(),
       status: "disconnected",
     });
   });

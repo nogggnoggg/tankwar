@@ -11,6 +11,8 @@ import {
   submitMapVote,
 } from "../match";
 import { getMapById } from "../maps";
+import { LOCAL_MAP_IDS } from "../maps";
+import { STARTER_MAP_IDS } from "../mapPackageSchema";
 import type { MapId } from "../types";
 
 describe("local match setup and transitions", () => {
@@ -32,8 +34,11 @@ describe("local match setup and transitions", () => {
     expect(fourPlayerMatch.scores).toEqual({ p1: 0, p2: 0, p3: 0, p4: 0 });
   });
 
-  it("defines spawn points for p1 through p6 on every local map", () => {
-    for (const mapId of ["training-yard", "crossfire"] as const) {
+  it("defines spawn points for p1 through p6 on every supported local map", () => {
+    expect(LOCAL_MAP_IDS.slice(0, STARTER_MAP_IDS.length)).toEqual(STARTER_MAP_IDS);
+    expect(LOCAL_MAP_IDS).toContain("desert-base");
+
+    for (const mapId of LOCAL_MAP_IDS) {
       const map = getMapById(mapId);
 
       expect(Object.keys(map.spawns)).toEqual(PLAYER_IDS);
@@ -72,6 +77,18 @@ describe("local match setup and transitions", () => {
     expect(configured.obstacles).toEqual(selectedMap.obstacles);
     expect(configured.tanks.p1.position).toEqual(selectedMap.spawns.p1.position);
     expect(configured.tanks.p2.position).toEqual(selectedMap.spawns.p2.position);
+  });
+
+  it("starts local practice on new maps while keeping local player ids only", () => {
+    const configured = startConfiguredMatch(3, "fortress-grid");
+    const selectedMap = getMapById("fortress-grid");
+
+    expect(configured.status).toBe("playing");
+    expect(configured.playerIds).toEqual(["p1", "p2"]);
+    expect(Object.keys(configured.tanks)).toEqual(["p1", "p2"]);
+    expect(configured.currentMapId).toBe("fortress-grid");
+    expect(configured.availableMapIds).toEqual(LOCAL_MAP_IDS);
+    expect(configured.obstacles).toEqual(selectedMap.obstacles);
   });
 
   it("keeps pre-match setup for unsupported starting map ids", () => {
@@ -129,7 +146,7 @@ describe("local match setup and transitions", () => {
     expect(isMapCycleComplete(roundOver)).toBe(true);
     expect(voting.status).toBe("map-vote");
     expect(voting.mapVote).toMatchObject({
-      eligibleMapIds: ["training-yard", "crossfire"],
+      eligibleMapIds: LOCAL_MAP_IDS,
       requiredVoterIds: LOCAL_PLAYER_IDS,
       votes: {},
       selectedMapId: null,

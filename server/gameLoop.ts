@@ -160,6 +160,52 @@ export class RoomGame {
     return { changed: true, matchEnded: null, promotedPlayerIds };
   }
 
+  removeActivePlayer(playerId: PlayerId): RoomTickResult {
+    if (!this.playerIds.includes(playerId)) {
+      return unchangedResult();
+    }
+
+    this.playerIds = this.playerIds.filter((candidate) => candidate !== playerId);
+    delete this.inputSequences[playerId];
+    delete this.latestInputs[playerId];
+    this.readyPlayerIds.delete(playerId);
+    this.matchEndedPayload = null;
+
+    if (this.gameState) {
+      const nextState = cloneGameState(this.gameState);
+      nextState.playerIds = nextState.playerIds.filter((candidate) => candidate !== playerId);
+      delete nextState.tanks[playerId];
+      delete nextState.scores[playerId];
+      nextState.projectiles = nextState.projectiles.filter(
+        (projectile) => projectile.ownerId !== playerId,
+      );
+
+      if (nextState.mapVote) {
+        const votes = { ...nextState.mapVote.votes };
+        delete votes[playerId];
+        nextState.mapVote = {
+          ...nextState.mapVote,
+          requiredVoterIds: nextState.mapVote.requiredVoterIds.filter(
+            (candidate) => candidate !== playerId,
+          ),
+          votes,
+        };
+      }
+
+      this.gameState = nextState;
+    }
+
+    if (this.playerIds.length < 2) {
+      return {
+        changed: this.abandon(),
+        matchEnded: null,
+      };
+    }
+
+    this.tickSequence += 1;
+    return { changed: true, matchEnded: null };
+  }
+
   setGameStateForTest(state: GameState): void {
     this.gameState = cloneGameState(state);
     this.status = deriveRoomStatus(state.status);

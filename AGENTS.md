@@ -27,6 +27,8 @@ Changes can be parked（暫存）— temporarily moved out of `openspec/changes/
 
 <!-- SPECTRA:END -->
 
-## Rodemap and Current Development Status
+## Roadmap and Current Development Status
 
-- Read E:\Codex Game\TankWar\openspec\specs\tank-game-roadmap\spec.md for Rodemap and current development status.
+- Any time the user mentions Roadmap, they mean `E:\Codex Game\TankWar\openspec\specs\tank-game-roadmap\spec.md`.
+- When the user asks to update Roadmap, update `E:\Codex Game\TankWar\openspec\specs\tank-game-roadmap\spec.md`.
+- Read `E:\Codex Game\TankWar\openspec\specs\tank-game-roadmap\spec.md` for Roadmap and current development status.

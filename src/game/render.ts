@@ -7,6 +7,10 @@ import {
 } from "./constants";
 import type { GameState, TankState } from "./types";
 
+export interface RenderAssets {
+  background?: CanvasImageSource;
+}
+
 const PLAYER_COLORS = {
   p1: {
     body: "#38bdf8",
@@ -34,10 +38,14 @@ const PLAYER_COLORS = {
   },
 };
 
-export function renderGame(ctx: CanvasRenderingContext2D, state: GameState): void {
+export function renderGame(
+  ctx: CanvasRenderingContext2D,
+  state: GameState,
+  assets: RenderAssets = {},
+): void {
   ctx.save();
   ctx.clearRect(0, 0, state.arena.width, state.arena.height);
-  drawArena(ctx, state);
+  drawArena(ctx, state, assets);
   drawObstacles(ctx, state);
   drawProjectiles(ctx, state);
   for (const playerId of state.playerIds) {
@@ -50,9 +58,13 @@ export function renderGame(ctx: CanvasRenderingContext2D, state: GameState): voi
   ctx.restore();
 }
 
-function drawArena(ctx: CanvasRenderingContext2D, state: GameState): void {
-  ctx.fillStyle = "#172033";
-  ctx.fillRect(0, 0, state.arena.width, state.arena.height);
+function drawArena(ctx: CanvasRenderingContext2D, state: GameState, assets: RenderAssets): void {
+  if (assets.background) {
+    ctx.drawImage(assets.background, 0, 0, state.arena.width, state.arena.height);
+  } else {
+    ctx.fillStyle = "#172033";
+    ctx.fillRect(0, 0, state.arena.width, state.arena.height);
+  }
 
   ctx.strokeStyle = "#26364f";
   ctx.lineWidth = 1;

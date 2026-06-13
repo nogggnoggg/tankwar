@@ -419,7 +419,7 @@ select {
 
 .lobby-create-grid {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 72px auto;
+  grid-template-columns: minmax(0, 1fr) 72px minmax(150px, 180px) auto;
   gap: 8px;
 }
 
@@ -501,6 +501,66 @@ select {
   color: #ef8f74;
 }
 
+.recent-records-panel {
+  min-width: 0;
+  display: grid;
+  gap: 8px;
+}
+
+.recent-record-list {
+  min-height: 40px;
+  max-height: 220px;
+  display: grid;
+  gap: 6px;
+  overflow: auto;
+  align-content: start;
+}
+
+.recent-record-row {
+  min-width: 0;
+  display: grid;
+  gap: 5px;
+  border: 1px solid rgba(89, 107, 98, 0.78);
+  border-radius: 6px;
+  background: rgba(16, 23, 21, 0.82);
+  padding: 8px;
+}
+
+.recent-record-primary {
+  min-width: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 8px;
+  align-items: center;
+}
+
+.recent-record-primary strong {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  color: #f4f7f2;
+  font-size: 14px;
+  line-height: 1.2;
+}
+
+.recent-record-primary span,
+.recent-record-meta span,
+.recent-record-ranking {
+  color: #d7ded3;
+  font-size: 12px;
+  font-weight: 650;
+  line-height: 1.25;
+}
+
+.recent-record-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 10px;
+}
+
+.recent-record-ranking {
+  overflow-wrap: anywhere;
+}
+
 .participant-row {
   grid-template-columns: minmax(0, 1fr) auto auto;
 }
@@ -511,7 +571,7 @@ select {
 }
 
 .staging-status {
-  min-width: 160px;
+  min-width: 180px;
   display: grid;
   gap: 4px;
   text-align: right;
@@ -522,6 +582,11 @@ select {
 .staging-status strong {
   color: #f4f7f2;
   font-size: 18px;
+}
+
+.room-map-line,
+.staging-map-summary {
+  color: #43c0a0;
 }
 
 .staging-slot-grid {

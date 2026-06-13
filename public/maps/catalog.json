@@ -1,0 +1,26 @@
+{
+  "version": 1,
+  "defaultMapId": "training-yard",
+  "maps": [
+    {
+      "mapId": "training-yard",
+      "manifest": "training-yard/map.json"
+    },
+    {
+      "mapId": "crossfire",
+      "manifest": "crossfire/map.json"
+    },
+    {
+      "mapId": "fortress-grid",
+      "manifest": "fortress-grid/map.json"
+    },
+    {
+      "mapId": "split-field",
+      "manifest": "split-field/map.json"
+    },
+    {
+      "mapId": "desert-base",
+      "manifest": "desert-base/map.json"
+    }
+  ]
+}

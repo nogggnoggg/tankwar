@@ -1,0 +1,54 @@
+{
+  "mapId": "fortress-grid",
+  "name": "Fortress Grid",
+  "difficulty": "hard",
+  "arena": {
+    "width": 960,
+    "height": 640
+  },
+  "spawns": {
+    "p1": { "position": { "x": 112, "y": 112 }, "rotation": 0.7853981633974483 },
+    "p2": { "position": { "x": 848, "y": 528 }, "rotation": -2.356194490192345 },
+    "p3": { "position": { "x": 848, "y": 112 }, "rotation": 2.356194490192345 },
+    "p4": { "position": { "x": 112, "y": 528 }, "rotation": -0.7853981633974483 },
+    "p5": { "position": { "x": 480, "y": 96 }, "rotation": 1.5707963267948966 },
+    "p6": { "position": { "x": 480, "y": 544 }, "rotation": -1.5707963267948966 }
+  },
+  "obstacles": [
+    {
+      "obstacleId": "fortress-grid-center",
+      "position": { "x": 426, "y": 266 },
+      "size": { "x": 108, "y": 108 }
+    },
+    {
+      "obstacleId": "fortress-grid-north-wall",
+      "position": { "x": 270, "y": 205 },
+      "size": { "x": 160, "y": 42 }
+    },
+    {
+      "obstacleId": "fortress-grid-north-wall-right",
+      "position": { "x": 530, "y": 205 },
+      "size": { "x": 160, "y": 42 }
+    },
+    {
+      "obstacleId": "fortress-grid-south-wall",
+      "position": { "x": 270, "y": 393 },
+      "size": { "x": 160, "y": 42 }
+    },
+    {
+      "obstacleId": "fortress-grid-south-wall-right",
+      "position": { "x": 530, "y": 393 },
+      "size": { "x": 160, "y": 42 }
+    },
+    {
+      "obstacleId": "fortress-grid-west-pillar",
+      "position": { "x": 260, "y": 242 },
+      "size": { "x": 46, "y": 156 }
+    },
+    {
+      "obstacleId": "fortress-grid-east-pillar",
+      "position": { "x": 654, "y": 242 },
+      "size": { "x": 46, "y": 156 }
+    }
+  ]
+}

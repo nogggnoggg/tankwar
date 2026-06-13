@@ -280,16 +280,26 @@ The room game loop SHALL complete a multiplayer match at a map-cycle boundary wh
 ---
 ### Requirement: Disconnect And Room Cleanup
 
-The room server SHALL handle room socket disconnects without leaving player slots, pending reservations, spectator records, active gameplay loops, or room state broadcasts running for rooms that cannot continue. Disconnect handling MUST preserve server stability, MUST release any player slot, pending reservation, or spectator record owned by the disconnected socket, and MUST broadcast the resulting room status to remaining connected clients when any remain connected. Abrupt browser exits that do not deliver a client-side lifecycle disconnect SHALL still be cleaned through Socket.IO disconnect or heartbeat timeout processing.
+The room server SHALL handle room socket disconnects without leaving player slots, pending reservations, spectator records, active gameplay loops, or room state broadcasts running for rooms that cannot continue. Disconnect handling MUST preserve server stability, MUST release any player slot, pending reservation, or spectator record owned by the disconnected socket, and MUST broadcast the resulting room status to remaining connected clients when any remain connected. An active player disconnect MUST keep the room playable when at least two active players remain after cleanup. Abrupt browser exits that do not deliver a client-side lifecycle disconnect SHALL still be cleaned through Socket.IO disconnect or heartbeat timeout processing.
 
-#### Scenario: Active player disconnect abandons active match
+#### Scenario: Active player disconnect continues playable multiplayer match
 
-- **WHEN** room Alpha has active player slots p1 and p2 with status playing
-- **WHEN** one active player socket disconnects
-- **THEN** the server releases the player slot assigned to that socket
-- **THEN** the server stops authoritative tick advancement for that room
-- **THEN** room status becomes abandoned
-- **THEN** any remaining active player, pending player, or spectator receives server:room-state reflecting abandoned status and current membership
+- **WHEN** room Alpha has status playing with active player slots p1, p2, and p3
+- **WHEN** the socket assigned to p2 disconnects
+- **THEN** the server releases p2 from Alpha's active roster
+- **THEN** Alpha's authoritative GameState excludes p2 from active tanks and future required player actions
+- **THEN** Alpha keeps status playing
+- **THEN** authoritative tick advancement continues for p1 and p3
+- **THEN** p1 and p3 receive server:room-state reflecting the current active roster
+
+#### Scenario: Active player disconnect makes two-player match non-playable
+
+- **WHEN** room Alpha has status playing with active player slots p1 and p2
+- **WHEN** the socket assigned to p1 disconnects
+- **THEN** the server releases p1 from Alpha's active roster
+- **THEN** the server stops authoritative tick advancement for Alpha
+- **THEN** Alpha room status becomes abandoned when p2 remains connected
+- **THEN** p2 receives server:room-state reflecting the abandoned room state and current membership
 
 #### Scenario: Pending player disconnect removes reservation
 
@@ -324,6 +334,25 @@ The room server SHALL handle room socket disconnects without leaving player slot
 - **THEN** the server removes room Alpha from the active room registry or marks it eligible for immediate cleanup
 - **THEN** later room ticks do not broadcast state for room Alpha
 - **THEN** a later join for room Alpha starts from fresh room state rather than inheriting disconnected player, pending player, or spectator data
+
+
+<!-- @trace
+source: fix-multiplayer-disconnect-continue-room-cleanup
+updated: 2026-06-12
+code:
+  - server/lobby.ts
+  - src/App.tsx
+  - server/rooms.ts
+  - src/realtime/roomClient.ts
+  - server/gameLoop.ts
+  - src/realtime/lobbyClient.ts
+tests:
+  - src/realtime/__tests__/lobbyClient.test.ts
+  - server/__tests__/variablePlayerRoomsSpectators.test.ts
+  - server/__tests__/lobbyStaging.test.ts
+  - src/realtime/__tests__/roomClient.test.ts
+  - server/__tests__/roomGameLoop.test.ts
+-->
 
 ---
 ### Requirement: Browser Room Client Mode
@@ -592,3 +621,377 @@ The room game loop SHALL keep multiplayer New Session changes under server autho
 - **WHEN** the player clicks New Session
 - **THEN** the browser immediately resets the local session
 - **THEN** no client:new-session-request or client:new-session-agree room event is emitted
+
+---
+### Requirement: Gameplay Room Leave Cleanup
+
+The room game loop SHALL handle explicit leave requests from clients already joined to a playing room with the same ownership cleanup semantics as socket disconnect for the leaving role. Active player leave MUST release the assigned player slot, clear any active New Session request, remove the player from future required ready, map-vote, New Session, and match-result participation, and continue authoritative gameplay when at least two active players remain. Active player leave MUST stop authoritative tick advancement and transition the room to abandoned when fewer than two active players remain and another room client remains connected. Pending-player and spectator leave MUST remove only the leaving pending reservation or spectator record and MUST NOT mutate active player slots, GameState, scores, ready state, map votes, or match result.
+
+#### Scenario: Active player leaves a playable multiplayer room
+
+- **WHEN** room Alpha has status playing with active player slots p1, p2, and p3
+- **WHEN** p2 explicitly leaves room Alpha through client:leave-room
+- **THEN** the server releases p2 from Alpha
+- **THEN** the server clears any active New Session request for Alpha
+- **THEN** Alpha's authoritative GameState excludes p2 from active tanks and future required player actions
+- **THEN** Alpha room status remains playing
+- **THEN** authoritative tick advancement continues for p1 and p3
+- **THEN** p1 and p3 receive server:room-state reflecting the current active roster
+
+#### Scenario: Active player leaves a two-player room
+
+- **WHEN** room Alpha has status playing with active player slots p1 and p2
+- **WHEN** p1 explicitly leaves room Alpha through client:leave-room
+- **THEN** the server releases p1 from Alpha
+- **THEN** the server clears any active New Session request for Alpha
+- **THEN** the server stops authoritative tick advancement for Alpha
+- **THEN** Alpha room status becomes abandoned when p2 remains connected
+- **THEN** p2 receives server:room-state reflecting abandoned status and current membership
+
+#### Scenario: Hoster leave after gameplay start follows active player semantics
+
+- **WHEN** room Alpha was created by Alice as hoster and has already started gameplay
+- **WHEN** Alice explicitly leaves Alpha through client:leave-room or disconnects
+- **THEN** the server treats Alice as the leaving active player slot owner
+- **THEN** the server does not apply staging room close semantics to Alpha
+- **THEN** remaining room clients receive continued playing state when at least two active players remain
+- **THEN** remaining room clients receive abandoned room state only when fewer than two active players remain
+
+#### Scenario: Pending player leaves a playing room
+
+- **WHEN** room Alpha has status playing and Carol is pending-player with reservedPlayerId p3
+- **WHEN** Carol explicitly leaves Alpha through client:leave-room
+- **THEN** the server removes Carol from pendingPlayers
+- **THEN** reservedPlayerId p3 becomes available for a later pending joiner while capacity remains open
+- **THEN** active player slots and the authoritative GameState remain unchanged
+- **THEN** gameplay timers continue when Alpha is otherwise playable
+
+#### Scenario: Spectator leaves a playing room
+
+- **WHEN** room Alpha has status playing and Eve is a spectator
+- **WHEN** Eve explicitly leaves Alpha through client:leave-room
+- **THEN** the server removes Eve from spectators
+- **THEN** active player slots, pending reservations, and the authoritative GameState remain unchanged
+- **THEN** gameplay timers continue when Alpha is otherwise playable
+
+#### Scenario: Leave and disconnect produce matching cleanup outcomes
+
+- **WHEN** a room client owns an active player slot, pending reservation, or spectator record in room Alpha
+- **WHEN** that client either emits client:leave-room or reaches Socket.IO disconnect cleanup
+- **THEN** the released server-owned room membership matches the client's role
+- **THEN** repeated leave and disconnect processing does not leave duplicate room records
+
+##### Example: playing room leave outcomes
+
+| Leaving role | Remaining active players | Room status effect | Membership effect | GameState effect |
+| ------------ | ------------------------ | ------------------ | ----------------- | ---------------- |
+| active player | 2 or more | playing continues | assigned player slot released | departed tank removed from active roster |
+| active player | fewer than 2 | abandoned when any room client remains | assigned player slot released | no further ticks |
+| pending-player | unchanged active roster | unchanged when active room remains playable | pending reservation removed | unchanged |
+| spectator | unchanged active roster | unchanged when active room remains playable | spectator record removed | unchanged |
+
+<!-- @trace
+source: fix-multiplayer-disconnect-continue-room-cleanup
+updated: 2026-06-12
+code:
+  - server/lobby.ts
+  - src/App.tsx
+  - server/rooms.ts
+  - src/realtime/roomClient.ts
+  - server/gameLoop.ts
+  - src/realtime/lobbyClient.ts
+tests:
+  - src/realtime/__tests__/lobbyClient.test.ts
+  - server/__tests__/variablePlayerRoomsSpectators.test.ts
+  - server/__tests__/lobbyStaging.test.ts
+  - src/realtime/__tests__/roomClient.test.ts
+  - server/__tests__/roomGameLoop.test.ts
+-->
+
+---
+### Requirement: Room Map Selection Uses Expanded Catalog
+
+The room game loop SHALL use the validated map package catalog for room setup normalization, first map-cycle startup, and post-map-cycle map voting. A room MUST start its first map cycle on the server-accepted selectedStartingMapId from setup. A room MUST enter map-vote only after the configured roundsPerMap map cycle is complete and a next map cycle is required. Map votes MUST be accepted only from current active players and MUST select from the room GameState availableMapIds. The starter map packages training-yard, crossfire, fortress-grid, and split-field MUST remain eligible, and valid additional package maps MUST be eligible when present in the server-accepted catalog.
+
+#### Scenario: Selected starting map starts first room map cycle
+
+- **WHEN** room Alpha starts gameplay from staging setup with selectedStartingMapId fortress-grid
+- **THEN** the room game loop creates the initial GameState with currentMapId fortress-grid
+- **THEN** round is 1
+- **THEN** mapCycle is 1
+- **THEN** availableMapIds equal the server-accepted validated map package catalog ids
+
+#### Scenario: Additional package map starts first room map cycle
+
+- **WHEN** the validated map package catalog includes desert-base
+- **WHEN** room Alpha starts gameplay from staging setup with selectedStartingMapId desert-base
+- **THEN** the room game loop creates the initial GameState with currentMapId desert-base
+- **THEN** tanks spawn from the desert-base package spawn definitions
+- **THEN** obstacles come from the desert-base package obstacle definitions
+
+#### Scenario: Non-final round does not enter map selection
+
+- **WHEN** room Alpha has roundsPerMap 3 and finishes round 1 on split-field
+- **THEN** Alpha enters round-over state
+- **THEN** Alpha waits for current active players to ready for round 2 on split-field
+- **THEN** Alpha does not enter map-vote before the configured map cycle is complete
+
+#### Scenario: Completed map cycle exposes package catalog vote choices
+
+- **WHEN** room Alpha completes round 3 of 3 and requires a next map cycle
+- **THEN** Alpha enters map-vote state
+- **THEN** Alpha mapVote eligibleMapIds equal Alpha GameState availableMapIds
+- **THEN** Alpha mapVote eligibleMapIds contain training-yard, crossfire, fortress-grid, and split-field
+- **THEN** Alpha mapVote eligibleMapIds contain any additional valid package maps accepted for that room
+- **THEN** required map voters are the current active player ids
+- **THEN** pending players and spectators are excluded from required map voters
+
+#### Scenario: Vote for package map starts next map cycle
+
+- **WHEN** room Alpha is in map-vote state with active players p1, p2, and p3
+- **WHEN** p1 votes desert-base, p2 votes desert-base, and p3 votes split-field
+- **THEN** the server resolves desert-base as the selected map
+- **THEN** Alpha starts the next map cycle with currentMapId desert-base
+- **THEN** round resets to 1 and mapCycle increments by 1
+- **THEN** cumulative scores remain preserved
+
+#### Scenario: Invalid map vote does not complete voting
+
+- **WHEN** room Alpha is in map-vote state
+- **WHEN** p1 votes unknown-map
+- **THEN** the server ignores or rejects the invalid vote without selecting a map
+- **THEN** Alpha remains in map-vote until every current active player has a valid eligible map vote
+- **THEN** GameState.currentMapId remains unchanged until a valid vote resolution starts the next map cycle
+
+##### Example: map-vote resolution with package maps
+
+| Required voters | Votes | Expected result |
+| ---------------- | ----- | --------------- |
+| p1,p2,p3 | p1=desert-base, p2=desert-base, p3=split-field | desert-base |
+| p1,p2 | p1=split-field | pending |
+| p1,p2 | p1=unknown-map, p2=training-yard | pending |
+| p1,p2 | p1=crossfire, p2=split-field with tie-breaker split-field | split-field |
+
+
+<!-- @trace
+source: add-map-package-loader
+updated: 2026-06-13
+code:
+  - src/game/types.ts
+  - public/maps/catalog.json
+  - server/matchRecords.ts
+  - src/game/maps.ts
+  - src/RecentMatchRecordsPanel.tsx
+  - server/rooms.ts
+  - src/App.tsx
+  - public/maps/desert-base/map.json
+  - src/game/mapPackageSchema.ts
+  - public/maps/fortress-grid/map.json
+  - public/maps/split-field/map.json
+  - src/realtime/lobbyClient.ts
+  - src/realtime/events.ts
+  - src/realtime/roomClient.ts
+  - src/game/render.ts
+  - public/maps/crossfire/map.json
+  - public/maps/training-yard/map.json
+  - server/events.ts
+  - src/styles.css
+  - server/gameLoop.ts
+  - server/realtime.ts
+  - server/lobby.ts
+tests:
+  - src/game/__tests__/mapPackageSchema.test.ts
+  - src/game/__tests__/mapVoting.test.ts
+  - server/__tests__/variablePlayerRoomsSpectators.test.ts
+  - src/realtime/__tests__/events.test.ts
+  - server/__tests__/lobbyStaging.test.ts
+  - server/__tests__/realtimeServer.test.ts
+  - src/realtime/__tests__/roomClient.test.ts
+  - src/__tests__/recentMatchRecordsPanel.test.tsx
+  - src/realtime/__tests__/lobbyClient.test.ts
+  - src/game/__tests__/render.test.ts
+  - server/__tests__/roomGameLoop.test.ts
+  - server/__tests__/matchRecords.test.ts
+  - src/game/__tests__/matchFlow.test.ts
+-->
+
+---
+### Requirement: Room Match Completion Persists Match Record
+
+The room game loop SHALL persist one match record when a server-authoritative multiplayer room reaches match completion and emits `server:match-ended`. Persistence MUST use the same ranked result payload as the emitted match-ended event. Persistence MUST NOT change the room status transition, the emitted match-ended payload, active-player cleanup rules, pending-player exclusion rules, spectator delivery rules, or New Session consensus behavior.
+
+#### Scenario: Match completion saves the emitted result
+
+- **WHEN** room Alpha completes a map cycle with a unique winner
+- **THEN** the room game loop emits `server:match-ended` exactly once
+- **THEN** the room game loop passes the same roomId, winnerPlayerId, winnerClientId, participants, finalScores, startedAt, endedAt, durationMs, roundsPerMap, endingMapId, and mapCycle values to the match records repository
+- **THEN** the persisted record can be read through the recent match records contract
+
+#### Scenario: Persistence failure does not block match end
+
+- **WHEN** room Alpha reaches match completion
+- **WHEN** the match records repository cannot write the record
+- **THEN** Alpha still transitions to ended room status
+- **THEN** Alpha still emits `server:match-ended` to active players, pending players, and spectators in that room
+- **THEN** the failed write does not resume gameplay ticks or require another ready or map-vote command
+
+#### Scenario: Duplicate completion path does not duplicate records
+
+- **WHEN** room Alpha has already persisted a record for a completed match
+- **WHEN** the room completion handling is invoked again for the same match result
+- **THEN** the match records repository keeps exactly one record for that deterministic recordId
+- **THEN** the room game loop does not emit a second authoritative match result for clients
+
+#### Scenario: Local Practice remains outside room records
+
+- **WHEN** a browser completes a Local Practice map cycle or local-only flow
+- **THEN** no room game loop match record is created
+- **THEN** recent multiplayer match records remain unchanged by Local Practice
+
+##### Example: room completion record handoff
+
+| Match-ended value | Persisted record value |
+| ----------------- | ---------------------- |
+| roomId alpha | roomId alpha |
+| winnerPlayerId p3 | winnerPlayerId p3 |
+| participants p3,p1,p2 | participants p3,p1,p2 |
+| finalScores p3=4,p1=2,p2=1 | finalScores p3=4,p1=2,p2=1 |
+| endingMapId fortress-grid | endingMapId fortress-grid |
+| mapCycle 2 | mapCycle 2 |
+
+<!-- @trace
+source: add-match-records
+updated: 2026-06-13
+code:
+  - src/game/maps.ts
+  - src/RecentMatchRecordsPanel.tsx
+  - src/App.tsx
+  - server/lobby.ts
+  - server/matchRecords.ts
+  - server/realtime.ts
+  - src/game/types.ts
+  - src/realtime/lobbyClient.ts
+  - server/gameLoop.ts
+  - server/rooms.ts
+  - src/realtime/roomClient.ts
+  - src/realtime/events.ts
+  - server/events.ts
+  - src/styles.css
+tests:
+  - server/__tests__/lobbyStaging.test.ts
+  - server/__tests__/realtimeServer.test.ts
+  - server/__tests__/roomGameLoop.test.ts
+  - src/realtime/__tests__/roomClient.test.ts
+  - src/game/__tests__/matchFlow.test.ts
+  - server/__tests__/variablePlayerRoomsSpectators.test.ts
+  - src/realtime/__tests__/lobbyClient.test.ts
+  - server/__tests__/matchRecords.test.ts
+  - src/__tests__/recentMatchRecordsPanel.test.tsx
+  - src/realtime/__tests__/events.test.ts
+  - src/game/__tests__/mapVoting.test.ts
+-->
+
+---
+### Requirement: Idempotent Production Room Role Cleanup
+
+The room game loop SHALL process explicit leave, browser disconnect, Socket.IO timeout, and repeated cleanup delivery through an idempotent role cleanup path. Cleanup MUST remove only the records owned by the leaving or disconnected socket, MUST recompute active player, pending-player, spectator, ready, map-vote, New Session, and match-result thresholds from remaining records, and MUST delete a gameplay room when no active players, pending players, or spectators remain.
+
+#### Scenario: Gameplay hoster leave uses active player semantics
+
+- **WHEN** Alice created room Alpha as hoster before gameplay started
+- **WHEN** Alpha is already a playing room with Alice as an active player
+- **WHEN** Alice leaves through the visible Lobby action or disconnects
+- **THEN** the server processes Alice through active player cleanup
+- **THEN** the server does not apply staging hoster-close behavior to the playing room
+- **THEN** the room continues if at least two active players remain after Alice is removed
+- **THEN** the room becomes non-playable or is removed according to the remaining active, pending, and spectator records when fewer than two active players remain
+
+#### Scenario: Repeated leave and disconnect cleanup is idempotent
+
+- **WHEN** a socket emits leave-room for room Alpha
+- **WHEN** the same socket later reaches Socket.IO disconnect cleanup for room Alpha
+- **THEN** the first cleanup removes that socket's room role records
+- **THEN** the second cleanup finds no remaining role records for that socket
+- **THEN** room Alpha does not gain duplicate broadcasts, duplicate removed players, duplicate pending reservations, or stale spectator records
+
+#### Scenario: Pending player cleanup preserves active gameplay
+
+- **WHEN** Carol is a pending player in room Alpha with reserved player id p3
+- **WHEN** Carol leaves, disconnects, or times out before promotion
+- **THEN** the server removes Carol's pending reservation
+- **THEN** p3 becomes available for a later pending-player join when capacity allows
+- **THEN** active player slots, GameState, scores, ready state, map votes, and match records are unchanged by Carol's cleanup
+
+#### Scenario: Spectator cleanup preserves active gameplay
+
+- **WHEN** Eve is a spectator in room Alpha
+- **WHEN** Eve leaves, disconnects, or times out
+- **THEN** the server removes Eve from the spectator list
+- **THEN** active player slots, pending reservations, GameState, scores, ready state, map votes, and match records are unchanged by Eve's cleanup
+
+#### Scenario: Empty gameplay room is deleted
+
+- **WHEN** cleanup removes the final active player, pending player, and spectator from room Alpha
+- **THEN** the room registry no longer contains Alpha as an active gameplay room
+- **THEN** the lobby room list no longer contains Alpha
+- **THEN** a future room named Alpha starts with a new room record and no inherited GameState, ready state, map votes, participants, pending players, spectators, or match-ended payload
+
+<!-- @trace
+source: fix-production-url-and-stale-lobby-cleanup
+updated: 2026-06-13
+code:
+  - dist-server/maps/split-field/map.json
+  - public/maps/split-field/map.json
+  - src/styles.css
+  - public/maps/fortress-grid/map.json
+  - src/App.tsx
+  - zbpack.json
+  - src/game/mapPackageSchema.ts
+  - dist-server/maps/desert-base/map.json
+  - public/maps/catalog.json
+  - public/maps/desert-base/map.json
+  - tsconfig.node.json
+  - dist-server/maps/crossfire/map.json
+  - dist-server/index.js
+  - src/realtime/roomClient.ts
+  - public/maps/training-yard/map.json
+  - src/realtime/lobbyClient.ts
+  - zeabur-persistent.template.yaml
+  - scripts/zeabur-smoke.mjs
+  - server/events.ts
+  - package.json
+  - vite.server.config.ts
+  - AGENTS.md
+  - src/realtime/events.ts
+  - server/realtime.ts
+  - dist-server/maps/fortress-grid/map.json
+  - server/lobby.ts
+  - vite.server.config.js
+  - dist-server/maps/training-yard/map.json
+  - public/maps/crossfire/map.json
+  - src/game/maps.ts
+  - src/game/types.ts
+  - server/rooms.ts
+  - dist-server/maps/catalog.json
+  - vite.server.config.d.ts
+  - docs/deployment/zeabur.md
+  - CLAUDE.md
+  - server/gameLoop.ts
+  - src/RecentMatchRecordsPanel.tsx
+  - src/game/render.ts
+  - server/matchRecords.ts
+tests:
+  - src/__tests__/recentMatchRecordsPanel.test.tsx
+  - server/__tests__/roomGameLoop.test.ts
+  - src/game/__tests__/mapPackageSchema.test.ts
+  - server/__tests__/variablePlayerRoomsSpectators.test.ts
+  - src/realtime/__tests__/roomClient.test.ts
+  - src/game/__tests__/mapVoting.test.ts
+  - src/realtime/__tests__/lobbyClient.test.ts
+  - server/__tests__/lobbyStaging.test.ts
+  - src/game/__tests__/matchFlow.test.ts
+  - src/game/__tests__/render.test.ts
+  - server/__tests__/realtimeServer.test.ts
+  - server/__tests__/matchRecords.test.ts
+  - src/realtime/__tests__/events.test.ts
+-->

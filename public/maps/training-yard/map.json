@@ -1,0 +1,39 @@
+{
+  "mapId": "training-yard",
+  "name": "Training Yard",
+  "difficulty": "easy",
+  "arena": {
+    "width": 960,
+    "height": 640
+  },
+  "spawns": {
+    "p1": { "position": { "x": 120, "y": 320 }, "rotation": 0 },
+    "p2": { "position": { "x": 840, "y": 320 }, "rotation": 3.141592653589793 },
+    "p3": { "position": { "x": 480, "y": 110 }, "rotation": 1.5707963267948966 },
+    "p4": { "position": { "x": 480, "y": 530 }, "rotation": -1.5707963267948966 },
+    "p5": { "position": { "x": 140, "y": 120 }, "rotation": 0.7853981633974483 },
+    "p6": { "position": { "x": 820, "y": 520 }, "rotation": -2.356194490192345 }
+  },
+  "obstacles": [
+    {
+      "obstacleId": "center-wall-top",
+      "position": { "x": 450, "y": 130 },
+      "size": { "x": 60, "y": 140 }
+    },
+    {
+      "obstacleId": "center-wall-bottom",
+      "position": { "x": 450, "y": 370 },
+      "size": { "x": 60, "y": 140 }
+    },
+    {
+      "obstacleId": "mid-block-left",
+      "position": { "x": 290, "y": 280 },
+      "size": { "x": 74, "y": 80 }
+    },
+    {
+      "obstacleId": "mid-block-right",
+      "position": { "x": 596, "y": 280 },
+      "size": { "x": 74, "y": 80 }
+    }
+  ]
+}

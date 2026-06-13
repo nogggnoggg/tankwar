@@ -10,6 +10,8 @@ export const REALTIME_EVENTS = {
   SERVER_LOBBY_STATE: "server:lobby-state",
   CLIENT_SEND_LOBBY_CHAT: "client:send-lobby-chat",
   SERVER_LOBBY_CHAT_MESSAGE: "server:lobby-chat-message",
+  CLIENT_MATCH_RECORDS_REQUEST: "client:match-records-request",
+  SERVER_MATCH_RECORDS_STATE: "server:match-records-state",
   CLIENT_CREATE_ROOM: "client:create-room",
   CLIENT_JOIN_LOBBY_ROOM: "client:join-lobby-room",
   SERVER_ROOM_STAGING_STATE: "server:room-staging-state",
@@ -111,6 +113,7 @@ export interface LobbyRoomSummaryPayload {
   hostDisplayName: string;
   capacity: LobbyRoomCapacity;
   joinedCount: number;
+  selectedStartingMapId: MapId;
   status: LobbyRoomStatus;
 }
 
@@ -154,6 +157,7 @@ export interface ServerRoomStagingStatePayload {
   hostClientId: string;
   participants: LobbyParticipantPayload[];
   readyClientIds: string[];
+  selectedStartingMapId: MapId;
   status: LobbyRoomStatus;
 }
 
@@ -301,6 +305,20 @@ export interface ServerMatchEndedPayload {
   mapCycle: number;
 }
 
+export interface MatchRecordPayload extends ServerMatchEndedPayload {
+  recordId: string;
+  createdAt: string;
+}
+
+export interface ClientMatchRecordsRequestPayload {
+  limit?: number;
+}
+
+export interface ServerMatchRecordsStatePayload {
+  records: MatchRecordPayload[];
+  generatedAt: string;
+}
+
 export interface ServerRoomErrorPayload {
   roomId?: string;
   code: RoomErrorCode;
@@ -312,6 +330,7 @@ export interface ClientToServerEvents {
   "client:test-message": (payload: ClientTestMessagePayload) => void;
   "client:set-player-profile": (payload: ClientSetPlayerProfilePayload) => void;
   "client:send-lobby-chat": (payload: ClientSendLobbyChatPayload) => void;
+  "client:match-records-request": (payload: ClientMatchRecordsRequestPayload) => void;
   "client:create-room": (payload: ClientCreateRoomPayload) => void;
   "client:join-lobby-room": (payload: ClientJoinLobbyRoomPayload) => void;
   "client:leave-room": (payload: ClientLeaveRoomPayload) => void;
@@ -330,6 +349,7 @@ export interface ServerToClientEvents {
   "server:test-message": (payload: ServerTestMessagePayload) => void;
   "server:lobby-state": (payload: ServerLobbyStatePayload) => void;
   "server:lobby-chat-message": (payload: LobbyChatMessagePayload) => void;
+  "server:match-records-state": (payload: ServerMatchRecordsStatePayload) => void;
   "server:room-staging-state": (payload: ServerRoomStagingStatePayload) => void;
   "server:room-closed": (payload: ServerRoomClosedPayload) => void;
   "server:room-kicked": (payload: ServerRoomKickedPayload) => void;

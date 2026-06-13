@@ -17,11 +17,13 @@ import {
   type RoomPlayersSnapshot,
   type RoomRole,
   type RoomSpectatorSnapshot,
+  type ServerMatchEndedPayload,
   type ServerRoomStatePayload,
   type ServerToClientEvents,
   type SocketData,
 } from "./events";
 import { RoomGame, normalizeRoomSetup } from "./gameLoop";
+import type { MatchRecordRepository } from "./matchRecords";
 
 type RoomSocket = Socket<ClientToServerEvents, ServerToClientEvents, InterServerEvents, SocketData>;
 type RoomIo = SocketIOServer<ClientToServerEvents, ServerToClientEvents, InterServerEvents, SocketData>;
@@ -30,7 +32,9 @@ type RoomTimer = ReturnType<typeof setInterval>;
 export interface RoomManagerOptions {
   autoTick?: boolean;
   chooseTiedMap?: (tiedMapIds: MapId[]) => MapId;
+  matchRecords?: MatchRecordRepository;
   now?: () => Date;
+  onMatchRecordSaved?: () => void | Promise<void>;
   tickMs?: number;
 }
 
@@ -103,7 +107,9 @@ class InMemoryRoomManager {
   private readonly autoTick: boolean;
   private readonly chooseTiedMap: (tiedMapIds: MapId[]) => MapId;
   private readonly io: RoomIo;
+  private readonly matchRecords: MatchRecordRepository | null;
   private readonly now: () => Date;
+  private readonly onMatchRecordSaved: (() => void | Promise<void>) | null;
   private readonly rooms = new Map<string, RoomRecord>();
   private readonly tickMs: number;
 
@@ -111,7 +117,9 @@ class InMemoryRoomManager {
     this.autoTick = options.autoTick ?? true;
     this.chooseTiedMap = options.chooseTiedMap ?? ((tiedMapIds) => tiedMapIds[0]);
     this.io = io;
+    this.matchRecords = options.matchRecords ?? null;
     this.now = options.now ?? (() => new Date());
+    this.onMatchRecordSaved = options.onMatchRecordSaved ?? null;
     this.tickMs = options.tickMs ?? DEFAULT_ROOM_TICK_MS;
   }
 
@@ -201,15 +209,15 @@ class InMemoryRoomManager {
   leavePlayingRoom(options: LeavePlayingRoomOptions): void {
     const room = this.rooms.get(options.roomId);
     const socket = this.io.sockets.sockets.get(options.clientId) as RoomSocket | undefined;
-    if (!room || !socket) {
+    if (!room) {
       return;
     }
 
-    this.leaveCurrentRoom(socket);
-    this.cleanupEmptyRoom(room);
-    if (this.rooms.has(room.roomId)) {
-      this.broadcastRoomState(room);
+    if (socket?.data.roomId && socket.data.roomId !== options.roomId) {
+      return;
     }
+
+    this.cleanupClientFromRoom(room, options.clientId, socket);
   }
 
   private joinAsSpectator(options: JoinRoomSpectatorOptions): JoinPlayingRoomResult | null {
@@ -322,6 +330,7 @@ class InMemoryRoomManager {
     if (result.matchEnded) {
       this.stopRoomLoop(room);
       this.io.to(room.roomId).emit(REALTIME_EVENTS.SERVER_MATCH_ENDED, result.matchEnded);
+      this.saveMatchRecord(result.matchEnded);
     }
 
     if (result.changed) {
@@ -347,6 +356,23 @@ class InMemoryRoomManager {
 
   private broadcastRoomState(room: RoomRecord): void {
     this.io.to(room.roomId).emit(REALTIME_EVENTS.SERVER_ROOM_STATE, this.createRoomStatePayload(room));
+  }
+
+  private saveMatchRecord(payload: ServerMatchEndedPayload): void {
+    if (!this.matchRecords) {
+      return;
+    }
+
+    void this.matchRecords
+      .saveMatchEnded(payload)
+      .then(async (result) => {
+        if (result.inserted && this.onMatchRecordSaved) {
+          await this.onMatchRecordSaved();
+        }
+      })
+      .catch((error: unknown) => {
+        console.error("Failed to persist match record.", error);
+      });
   }
 
   private cleanupEmptyRoom(room: RoomRecord): boolean {
@@ -411,8 +437,6 @@ class InMemoryRoomManager {
 
   private disconnectSocket(socket: RoomSocket): void {
     const roomId = socket.data.roomId;
-    const playerId = socket.data.playerId;
-    const roomRole = socket.data.roomRole;
 
     if (!roomId) {
       return;
@@ -420,53 +444,69 @@ class InMemoryRoomManager {
 
     const room = this.rooms.get(roomId);
     if (!room) {
+      this.clearSocketRoomData(socket);
       return;
     }
 
-    if (roomRole === "spectator") {
-      room.spectators = room.spectators.filter((spectator) => spectator.clientId !== socket.id);
-      socket.data.roomId = undefined;
-      socket.data.roomRole = undefined;
-      socket.leave(roomId);
-      this.cleanupEmptyRoom(room);
-      if (this.rooms.has(room.roomId)) {
-        this.broadcastRoomState(room);
-      }
-      return;
+    this.cleanupClientFromRoom(room, socket.id, socket);
+  }
+
+  private cleanupClientFromRoom(
+    room: RoomRecord,
+    clientId: string,
+    socket?: RoomSocket,
+  ): boolean {
+    let changed = false;
+    const spectatorCount = room.spectators.length;
+    room.spectators = room.spectators.filter((spectator) => spectator.clientId !== clientId);
+    changed = changed || room.spectators.length !== spectatorCount;
+
+    const pendingPlayerCount = room.pendingPlayers.length;
+    room.pendingPlayers = room.pendingPlayers.filter(
+      (pendingPlayer) => pendingPlayer.clientId !== clientId,
+    );
+    changed = changed || room.pendingPlayers.length !== pendingPlayerCount;
+
+    const playerId = this.playerIdForClient(room, clientId);
+    if (playerId) {
+      room.newSessionRequest = null;
+      delete room.players[playerId];
+      delete room.playerDisplayNames[playerId];
+      room.game.removeActivePlayer(playerId);
+      room.playerIds = room.game.currentPlayerIds;
+      changed = true;
     }
 
-    if (roomRole === "pending-player") {
-      room.pendingPlayers = room.pendingPlayers.filter((pendingPlayer) => pendingPlayer.clientId !== socket.id);
-      socket.data.roomId = undefined;
-      socket.data.roomRole = undefined;
-      socket.data.reservedPlayerId = undefined;
-      socket.leave(roomId);
-      this.cleanupEmptyRoom(room);
-      if (this.rooms.has(room.roomId)) {
-        this.broadcastRoomState(room);
-      }
-      return;
+    if (socket?.data.roomId === room.roomId) {
+      this.clearSocketRoomData(socket);
+      socket.leave(room.roomId);
     }
 
-    if (!playerId) {
-      return;
+    if (!changed) {
+      return false;
     }
 
-    room.newSessionRequest = null;
-    room.players[playerId] = null;
+    if (this.cleanupEmptyRoom(room)) {
+      return true;
+    }
+
+    if (playerId && room.game.currentStatus !== "playing") {
+      this.stopRoomLoop(room);
+    }
+
+    this.broadcastRoomState(room);
+    return true;
+  }
+
+  private clearSocketRoomData(socket: RoomSocket): void {
     socket.data.roomId = undefined;
     socket.data.playerId = undefined;
     socket.data.reservedPlayerId = undefined;
+    socket.data.roomRole = undefined;
+  }
 
-    if (this.cleanupEmptyRoom(room)) {
-      return;
-    }
-
-    const changed = room.game.abandon();
-    this.stopRoomLoop(room);
-    if (changed) {
-      this.broadcastRoomState(room);
-    }
+  private playerIdForClient(room: RoomRecord, clientId: string): PlayerId | null {
+    return room.playerIds.find((candidate) => room.players[candidate] === clientId) ?? null;
   }
 
   private emitError(
@@ -551,7 +591,10 @@ class InMemoryRoomManager {
 
     const room = this.rooms.get(roomId);
     if (room?.players[playerId] === socket.id) {
-      room.players[playerId] = null;
+      delete room.players[playerId];
+      delete room.playerDisplayNames[playerId];
+      room.game.removeActivePlayer(playerId);
+      room.playerIds = room.game.currentPlayerIds;
       room.newSessionRequest = null;
     }
     socket.leave(roomId);

@@ -17,7 +17,7 @@ import {
 import { DEFAULT_MAP_ID, LOCAL_MAPS, LOCAL_MAP_IDS } from "./game/maps";
 import { renderGame } from "./game/render";
 import { updateGameState } from "./game/update";
-import type { GameState, MapId, PlayerId } from "./game/types";
+import type { GameState, MapDefinition, MapId, PlayerId } from "./game/types";
 import {
   createClientSetupSnapshot,
   summarizeLobbyPresence,
@@ -45,6 +45,7 @@ import {
   type RealtimeClient,
   type RealtimeClientState,
 } from "./realtime/socketClient";
+import { RecentMatchRecordsPanel } from "./RecentMatchRecordsPanel";
 
 const PLAYER_LABELS: Record<PlayerId, string> = {
   p1: "P1",
@@ -84,6 +85,7 @@ function App() {
   const [lobbyChatInput, setLobbyChatInput] = useState("");
   const [lobbyRoomNameInput, setLobbyRoomNameInput] = useState("Alpha");
   const [lobbyRoomCapacity, setLobbyRoomCapacity] = useState<LobbyRoomCapacity>(4);
+  const [lobbyRoomMapId, setLobbyRoomMapId] = useState<MapId>(DEFAULT_MAP_ID);
   const [appScreen, setAppScreen] = useState<AppScreen>("lobby");
   const [debugEnabled] = useState(
     () => new URLSearchParams(window.location.search).get("debug") === "1",
@@ -101,6 +103,13 @@ function App() {
     selectedStartingMapId,
     LOCAL_MAP_IDS,
   );
+
+  const clearRoomMode = () => {
+    inputRef.current.reset();
+    roomStateSourceRef.current = null;
+    roomClientStateRef.current = INITIAL_ROOM_CLIENT_STATE;
+    setRoomClientState(INITIAL_ROOM_CLIENT_STATE);
+  };
 
   const applyRoomClientState = (nextState: RoomClientState, source: "direct" | "lobby") => {
     roomStateSourceRef.current = nextState.roomId ? source : null;
@@ -222,9 +231,7 @@ function App() {
         }
 
         if (roomStateSourceRef.current === "lobby" && !nextState.roomId) {
-          roomStateSourceRef.current = null;
-          roomClientStateRef.current = INITIAL_ROOM_CLIENT_STATE;
-          setRoomClientState(INITIAL_ROOM_CLIENT_STATE);
+          clearRoomMode();
           setAppScreen("lobby");
         }
       },
@@ -303,9 +310,7 @@ function App() {
 
     lobbyClientRef.current?.leaveRoom();
     roomClientRef.current?.disconnect();
-    roomStateSourceRef.current = null;
-    roomClientStateRef.current = INITIAL_ROOM_CLIENT_STATE;
-    setRoomClientState(INITIAL_ROOM_CLIENT_STATE);
+    clearRoomMode();
     setSelectedRoundsPerMap(DEFAULT_ROUNDS_PER_MAP);
     setSelectedStartingMapId(DEFAULT_MAP_ID);
     setVoteSelections(createDefaultVoteSelections());
@@ -320,9 +325,7 @@ function App() {
   const returnToLobby = () => {
     lobbyClientRef.current?.leaveRoom();
     roomClientRef.current?.disconnect();
-    roomStateSourceRef.current = null;
-    roomClientStateRef.current = INITIAL_ROOM_CLIENT_STATE;
-    setRoomClientState(INITIAL_ROOM_CLIENT_STATE);
+    clearRoomMode();
     setAppScreen("lobby");
   };
 
@@ -355,15 +358,19 @@ function App() {
   };
 
   const submitVote = (playerId: PlayerId) => {
+    const eligibleMapIds =
+      stateRef.current.mapVote?.eligibleMapIds ?? stateRef.current.availableMapIds;
+    const selectedMapId = eligibleMapIds.includes(voteSelections[playerId])
+      ? voteSelections[playerId]
+      : (eligibleMapIds[0] ?? DEFAULT_MAP_ID);
+
     if (roomClientState.roomId) {
-      roomClientRef.current?.sendMapVote(voteSelections[playerId]);
-      lobbyClientRef.current?.sendMapVote(voteSelections[playerId]);
+      roomClientRef.current?.sendMapVote(selectedMapId);
+      lobbyClientRef.current?.sendMapVote(selectedMapId);
       return;
     }
 
-    commitState(
-      submitMapVote(stateRef.current, playerId, voteSelections[playerId], chooseRandomMap),
-    );
+    commitState(submitMapVote(stateRef.current, playerId, selectedMapId, chooseRandomMap));
   };
 
   const joinRoom = () => {
@@ -379,7 +386,11 @@ function App() {
   };
 
   const createLobbyRoom = () => {
-    lobbyClientRef.current?.createRoom(lobbyRoomNameInput, lobbyRoomCapacity);
+    lobbyClientRef.current?.createRoom(
+      lobbyRoomNameInput,
+      lobbyRoomCapacity,
+      createClientSetupSnapshot(selectedRoundsPerMap, lobbyRoomMapId, LOCAL_MAP_IDS),
+    );
   };
 
   const joinLobbyRoom = (roomId: string) => {
@@ -398,7 +409,6 @@ function App() {
     lobbyClientRef.current?.kickPlayer(clientId);
   };
 
-  const currentMap = LOCAL_MAPS.find((map) => map.mapId === gameState.currentMapId)!;
   const mapCycleComplete = isMapCycleComplete(gameState);
   const roomModeActive = Boolean(roomClientState.roomId);
   const matchEnded = roomClientState.matchEnded;
@@ -410,7 +420,18 @@ function App() {
   const lobbyState = lobbyClientState.lobbyState;
   const lobbyPlayers = lobbyState?.players ?? [];
   const lobbyPresenceSummary = summarizeLobbyPresence(lobbyPlayers);
+  const recentMatchRecords = lobbyClientState.matchRecordsState?.records ?? [];
   const stagingState = lobbyClientState.stagingState;
+  const currentMap = getLocalMapMetadata(gameState.currentMapId);
+  const stagingMap = stagingState ? getLocalMapMetadata(stagingState.selectedStartingMapId) : null;
+  const voteMapOptions = (gameState.mapVote?.eligibleMapIds ?? gameState.availableMapIds).map(
+    getLocalMapMetadata,
+  );
+  const voteOptionIds = new Set(voteMapOptions.map((map) => map.mapId));
+  const getVoteSelection = (playerId: PlayerId): MapId =>
+    voteOptionIds.has(voteSelections[playerId])
+      ? voteSelections[playerId]
+      : (voteMapOptions[0]?.mapId ?? DEFAULT_MAP_ID);
   const activeScreen = roomModeActive ? "local" : stagingState ? "staging" : appScreen === "local" ? "local" : "lobby";
   const lobbyAvailable =
     lobbyClientState.status === "connected" ||
@@ -565,6 +586,17 @@ function App() {
                   <option value={5}>5</option>
                   <option value={6}>6</option>
                 </select>
+                <select
+                  aria-label="Room starting map"
+                  value={lobbyRoomMapId}
+                  onChange={(event) => setLobbyRoomMapId(event.target.value as MapId)}
+                >
+                  {LOCAL_MAPS.map((map) => (
+                    <option value={map.mapId} key={map.mapId}>
+                      {map.name}
+                    </option>
+                  ))}
+                </select>
                 <button
                   className="primary-button"
                   type="button"
@@ -579,29 +611,36 @@ function App() {
               </div>
               <div className="room-list" aria-label="Room list">
                 {(lobbyState?.rooms ?? []).length > 0 ? (
-                  lobbyState!.rooms.map((room) => (
-                    <div className="room-list-row" key={room.roomId} data-testid="lobby-room-row">
-                      <div>
-                        <strong>{room.roomName}</strong>
-                        <span>
-                          {room.hostDisplayName} | {room.joinedCount}/{room.capacity} |{" "}
-                          {room.status}
-                        </span>
+                  lobbyState!.rooms.map((room) => {
+                    const roomMap = getLocalMapMetadata(room.selectedStartingMapId);
+
+                    return (
+                      <div className="room-list-row" key={room.roomId} data-testid="lobby-room-row">
+                        <div>
+                          <strong>{room.roomName}</strong>
+                          <span>
+                            {room.hostDisplayName} | {room.joinedCount}/{room.capacity} |{" "}
+                            {room.status}
+                          </span>
+                          <span className="room-map-line">
+                            {roomMap.name} | {roomMap.difficulty}
+                          </span>
+                        </div>
+                        <button
+                          className="compact-button"
+                          type="button"
+                          onClick={() => joinLobbyRoom(room.roomId)}
+                          disabled={
+                            room.status !== "playing" &&
+                            (room.status !== "waiting" || room.joinedCount >= room.capacity)
+                          }
+                          data-testid="join-lobby-room-button"
+                        >
+                          {room.status === "playing" ? "Watch" : "Join"}
+                        </button>
                       </div>
-                      <button
-                        className="compact-button"
-                        type="button"
-                        onClick={() => joinLobbyRoom(room.roomId)}
-                        disabled={
-                          room.status !== "playing" &&
-                          (room.status !== "waiting" || room.joinedCount >= room.capacity)
-                        }
-                        data-testid="join-lobby-room-button"
-                      >
-                        {room.status === "playing" ? "Watch" : "Join"}
-                      </button>
-                    </div>
-                  ))
+                    );
+                  })
                 ) : (
                   <span className="lobby-muted">No rooms</span>
                 )}
@@ -609,6 +648,7 @@ function App() {
               <span className="lobby-notification" role="status" data-testid="lobby-notification">
                 {lobbyNotification}
               </span>
+              <RecentMatchRecordsPanel records={recentMatchRecords} />
             </section>
             <section className="lobby-panel lobby-players-panel" aria-label="Server players" data-testid="server-players-panel">
               <div className="lobby-section-heading">
@@ -685,6 +725,11 @@ function App() {
               <h1>{stagingState.roomName}</h1>
             </div>
             <div className="staging-status">
+              {stagingMap ? (
+                <span className="staging-map-summary">
+                  {stagingMap.name} | {stagingMap.difficulty}
+                </span>
+              ) : null}
               <span>{stagingState.participants.length}/{stagingState.capacity}</span>
               <strong>{stagingState.status}</strong>
             </div>
@@ -953,11 +998,11 @@ function App() {
               <label>
                 <span className="label">{PLAYER_LABELS[playerId]}</span>
                 <select
-                  value={voteSelections[playerId]}
+                  value={getVoteSelection(playerId)}
                   onChange={(event) => updateVoteSelection(playerId, event.target.value as MapId)}
                   disabled={Boolean(gameState.mapVote?.votes[playerId])}
                 >
-                  {LOCAL_MAPS.map((map) => (
+                  {voteMapOptions.map((map) => (
                     <option value={map.mapId} key={map.mapId}>
                       {map.name}
                     </option>
@@ -968,7 +1013,7 @@ function App() {
                 className="primary-button"
                 type="button"
                 onClick={() => submitVote(playerId)}
-                disabled={Boolean(gameState.mapVote?.votes[playerId])}
+                disabled={Boolean(gameState.mapVote?.votes[playerId]) || voteMapOptions.length === 0}
               >
                 Vote
               </button>
@@ -1079,6 +1124,10 @@ function playerAccentIndex(player: LobbyPlayerSnapshot): number {
     hash = (hash + character.charCodeAt(0)) % 4;
   }
   return hash;
+}
+
+function getLocalMapMetadata(mapId: MapId): MapDefinition {
+  return LOCAL_MAPS.find((map) => map.mapId === mapId) ?? LOCAL_MAPS[0];
 }
 
 function roomStatusText(

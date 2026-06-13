@@ -15,7 +15,9 @@ import {
   type ServerToClientEvents,
 } from "../events";
 import { RoomGame } from "../gameLoop";
-import { startConfiguredMatch } from "../../src/game/match";
+import { FileMatchRecordRepository, type MatchRecordRepository } from "../matchRecords";
+import { enterMapVote, startConfiguredMatch } from "../../src/game/match";
+import { LOCAL_MAP_IDS, getMapById } from "../../src/game/maps";
 import type { GameState, PlayerId } from "../../src/game/types";
 
 type TestClient = Socket<ServerToClientEvents, ClientToServerEvents>;
@@ -156,6 +158,73 @@ describe("room game loop", () => {
       code: "room-full",
     });
     expect(server.rooms.getRoomStateForTest("alpha")?.players).toEqual(firstPlaying.players);
+  });
+
+  it("starts direct room gameplay on selected package map and carries catalog map vote choices", async () => {
+    const { first, second, server } = await createRoomServer();
+    const setup = createClientSetupSnapshot(3, "desert-base", LOCAL_MAP_IDS);
+
+    const playingPromise = waitForRoomState(
+      first,
+      (payload) => payload.roomStatus === "playing" && payload.gameState !== null,
+    );
+    first.emit(REALTIME_EVENTS.CLIENT_JOIN_ROOM, { roomId: "alpha", setup });
+    second.emit(REALTIME_EVENTS.CLIENT_JOIN_ROOM, { roomId: "alpha", setup });
+    const playing = await playingPromise;
+
+    expect(playing.gameState).toMatchObject({
+      currentMapId: "desert-base",
+      availableMapIds: LOCAL_MAP_IDS,
+      round: 1,
+      mapCycle: 1,
+    });
+    const desertBase = getMapById("desert-base");
+    expect(playing.gameState?.obstacles).toEqual(desertBase.obstacles);
+    expect(playing.gameState?.tanks.p1.position).toEqual(desertBase.spawns.p1.position);
+
+    const roundOver = startConfiguredMatch(3, "desert-base");
+    roundOver.status = "round-over";
+    roundOver.round = 2;
+    roundOver.roundWinnerId = "p1";
+    roundOver.scores.p1 = 1;
+    roundOver.availableMapIds = LOCAL_MAP_IDS;
+    server.rooms.setRoomGameStateForTest("alpha", roundOver);
+
+    first.emit(REALTIME_EVENTS.CLIENT_ROOM_READY, { roomId: "alpha" });
+    second.emit(REALTIME_EVENTS.CLIENT_ROOM_READY, { roomId: "alpha" });
+    await waitForCondition(() => server.rooms.getRoomStateForTest("alpha")?.roomStatus === "playing");
+    expect(server.rooms.getRoomStateForTest("alpha")?.roomStatus).toBe("playing");
+    expect(server.rooms.getRoomStateForTest("alpha")?.gameState?.currentMapId).toBe("desert-base");
+
+    const tiedFinalRound = startConfiguredMatch(3, "desert-base");
+    tiedFinalRound.status = "round-over";
+    tiedFinalRound.round = 3;
+    tiedFinalRound.roundWinnerId = "p1";
+    tiedFinalRound.scores = { p1: 1, p2: 1 };
+    tiedFinalRound.availableMapIds = LOCAL_MAP_IDS;
+    server.rooms.setRoomGameStateForTest("alpha", enterMapVote(tiedFinalRound));
+    const mapVote = await waitForRoomState(
+      first,
+      (payload) => payload.roomStatus === "map-vote" && payload.gameState?.mapVote !== null,
+    );
+    expect(mapVote.gameState?.mapVote?.eligibleMapIds).toEqual(LOCAL_MAP_IDS);
+
+    first.emit(REALTIME_EVENTS.CLIENT_MAP_VOTE, {
+      roomId: "alpha",
+      mapId: "unknown-map" as never,
+    });
+    await nextSocketTurn();
+    expect(server.rooms.getRoomStateForTest("alpha")?.roomStatus).toBe("map-vote");
+    expect(server.rooms.getRoomStateForTest("alpha")?.gameState?.mapVote?.votes).toEqual({});
+
+    const nextCyclePromise = waitForRoomState(
+      second,
+      (payload) => payload.roomStatus === "playing" && payload.gameState?.mapCycle === 2,
+    );
+    first.emit(REALTIME_EVENTS.CLIENT_MAP_VOTE, { roomId: "alpha", mapId: "desert-base" });
+    second.emit(REALTIME_EVENTS.CLIENT_MAP_VOTE, { roomId: "alpha", mapId: "desert-base" });
+    const nextCycle = await nextCyclePromise;
+    expect(nextCycle.gameState?.currentMapId).toBe("desert-base");
   });
 
   it("applies assigned player input on deterministic ticks and rejects unassigned input", async () => {
@@ -401,6 +470,69 @@ describe("room game loop", () => {
     });
   });
 
+  it("persists the emitted match-ended payload exactly once", async () => {
+    let nowMs = Date.parse("2026-06-08T10:00:00.000Z");
+    const matchRecords = new FileMatchRecordRepository({
+      filePath: path.join(await createTempDir(), "match-records.json"),
+      now: () => new Date("2026-06-08T10:02:16.000Z"),
+    });
+    const { first, second, server } = await createStartedRoom({
+      matchRecords,
+      now: () => new Date(nowMs),
+    });
+    server.rooms.setRoomGameStateForTest("alpha", createHitState("p1", { p1: 1, p2: 0 }, 3));
+    nowMs = Date.parse("2026-06-08T10:02:15.250Z");
+
+    const endedPromise = waitForEvent<ServerMatchEndedPayload>(
+      second,
+      REALTIME_EVENTS.SERVER_MATCH_ENDED,
+    );
+    server.rooms.tickRoom("alpha", 16);
+    server.rooms.tickRoom("alpha", 16);
+    const ended = await endedPromise;
+    await waitForCondition(async () => (await matchRecords.readRecent(10)).length === 1);
+
+    const records = await matchRecords.readRecent(10);
+    expect(records).toHaveLength(1);
+    expect(records[0]).toMatchObject({
+      ...ended,
+      createdAt: "2026-06-08T10:02:16.000Z",
+    });
+    expect(records[0].participants).toEqual(ended.participants);
+    expect(ended.winnerClientId).toBe(first.id);
+  });
+
+  it("keeps match-ended delivery and ended state when match record writes fail", async () => {
+    let nowMs = Date.parse("2026-06-08T10:00:00.000Z");
+    let saveAttempts = 0;
+    const failingMatchRecords: MatchRecordRepository = {
+      readRecent: async () => [],
+      saveMatchEnded: async () => {
+        saveAttempts += 1;
+        throw new Error("disk full");
+      },
+    };
+    const { first, second, server } = await createStartedRoom({
+      matchRecords: failingMatchRecords,
+      now: () => new Date(nowMs),
+    });
+    server.rooms.setRoomGameStateForTest("alpha", createHitState("p1", { p1: 1, p2: 0 }, 3));
+    nowMs = Date.parse("2026-06-08T10:02:15.250Z");
+
+    const endedPromise = waitForEvent<ServerMatchEndedPayload>(
+      second,
+      REALTIME_EVENTS.SERVER_MATCH_ENDED,
+    );
+    expect(() => server.rooms.tickRoom("alpha", 16)).not.toThrow();
+    const ended = await endedPromise;
+
+    expect(ended.roomId).toBe("alpha");
+    expect(ended.winnerClientId).toBe(first.id);
+    await waitForCondition(() => saveAttempts === 1);
+    expect(saveAttempts).toBe(1);
+    expect(server.rooms.getRoomStateForTest("alpha")?.roomStatus).toBe("ended");
+  });
+
   it("broadcasts abandoned state, ignores unassigned disconnects, and removes empty rooms", async () => {
     const { first, second, server, third, url } = await createStartedRoom();
     const beforeUnassignedDisconnect = server.rooms.getRoomStateForTest("alpha")!;
@@ -429,10 +561,7 @@ describe("room game loop", () => {
       clientId: first.id,
       connected: true,
     });
-    expect(playerSnapshot(abandoned!, "p2")).toMatchObject({
-      clientId: null,
-      connected: false,
-    });
+    expect(playerSnapshot(abandoned!, "p2")).toBeUndefined();
 
     first.disconnect();
     await waitForCondition(() => server.rooms.getRoomStateForTest("alpha") === null);
@@ -494,12 +623,20 @@ describe("room game loop", () => {
   });
 });
 
-async function createRoomServer(options: { now?: () => Date } = {}) {
+async function createRoomServer(
+  options: { matchRecords?: MatchRecordRepository; now?: () => Date } = {},
+) {
   const distDir = await createDistFixture("<main>TankWar room smoke</main>");
+  const matchRecords =
+    options.matchRecords ??
+    new FileMatchRecordRepository({
+      filePath: path.join(await createTempDir(), "default-match-records.json"),
+    });
   const server = trackServer(
     createRealtimeServer({
       autoStartRoomLoop: false,
       distDir,
+      matchRecords,
       roomNow: options.now,
     }),
   );
@@ -511,7 +648,9 @@ async function createRoomServer(options: { now?: () => Date } = {}) {
   return { first, second, server, url };
 }
 
-async function createStartedRoom(options: { now?: () => Date } = {}) {
+async function createStartedRoom(
+  options: { matchRecords?: MatchRecordRepository; now?: () => Date } = {},
+) {
   const { first, second, server, url } = await createRoomServer(options);
   const third = createClient(url);
   await waitForConnect(third);
@@ -602,9 +741,9 @@ function waitForRoomState(
   });
 }
 
-async function waitForCondition(predicate: () => boolean): Promise<void> {
+async function waitForCondition(predicate: () => boolean | Promise<boolean>): Promise<void> {
   for (let attempt = 0; attempt < 20; attempt += 1) {
-    if (predicate()) {
+    if (await predicate()) {
       return;
     }
     await new Promise((resolve) => setTimeout(resolve, 5));

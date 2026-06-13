@@ -22,6 +22,7 @@ import {
   type ServerToClientEvents,
   type SocketData,
 } from "./events";
+import { normalizeRoomSetup } from "./gameLoop";
 
 type LobbySocket = Socket<ClientToServerEvents, ServerToClientEvents, InterServerEvents, SocketData>;
 type LobbyIo = SocketIOServer<ClientToServerEvents, ServerToClientEvents, InterServerEvents, SocketData>;
@@ -55,6 +56,7 @@ interface LobbyRoomRecord {
   roomId: string;
   roomName: string;
   setup: ClientSetupSnapshot;
+  spectatorClientIds: string[];
   status: LobbyRoomStatus;
 }
 
@@ -224,7 +226,8 @@ class InMemoryLobbyManager {
       readyClientIds: new Set<string>(),
       roomId,
       roomName,
-      setup: payload.setup,
+      setup: normalizeRoomSetup(payload.setup),
+      spectatorClientIds: [],
       status: "waiting",
     };
     this.rooms.set(roomId, room);
@@ -259,6 +262,9 @@ class InMemoryLobbyManager {
       player.inRoomId = room.roomId;
       if (result.role === "pending-player" && !room.pendingClientIds.includes(socket.id)) {
         room.pendingClientIds.push(socket.id);
+      }
+      if (result.role === "spectator" && !room.spectatorClientIds.includes(socket.id)) {
+        room.spectatorClientIds.push(socket.id);
       }
       this.broadcastLobbyState();
       return;
@@ -383,21 +389,30 @@ class InMemoryLobbyManager {
 
     const room = this.rooms.get(roomId);
     if (!room) {
+      this.leavePlayingRoom?.({ clientId: socket.id, roomId });
       player.inRoomId = null;
       socket.data.stagingRoomId = undefined;
-      return;
-    }
-
-    if (room.hostClientId === socket.id) {
-      const closeReason = reason === "disconnect" ? "host-disconnect" : "host-exit";
-      this.closeRoom(room, closeReason);
+      this.broadcastLobbyState();
       return;
     }
 
     if (room.status === "playing") {
       this.removeParticipant(room, socket.id);
       this.leavePlayingRoom?.({ clientId: socket.id, roomId: room.roomId });
+      if (
+        room.participantIds.length === 0 &&
+        room.pendingClientIds.length === 0 &&
+        room.spectatorClientIds.length === 0
+      ) {
+        this.rooms.delete(room.roomId);
+      }
       this.broadcastLobbyState();
+      return;
+    }
+
+    if (room.hostClientId === socket.id) {
+      const closeReason = reason === "disconnect" ? "host-disconnect" : "host-exit";
+      this.closeRoom(room, closeReason);
       return;
     }
 
@@ -451,6 +466,9 @@ class InMemoryLobbyManager {
   private removeParticipant(room: LobbyRoomRecord, clientId: string): void {
     room.participantIds = room.participantIds.filter((participantId) => participantId !== clientId);
     room.pendingClientIds = room.pendingClientIds.filter((pendingClientId) => pendingClientId !== clientId);
+    room.spectatorClientIds = room.spectatorClientIds.filter(
+      (spectatorClientId) => spectatorClientId !== clientId,
+    );
     room.readyClientIds.delete(clientId);
     const player = this.players.get(clientId);
     if (player?.inRoomId === room.roomId) {
@@ -507,6 +525,7 @@ class InMemoryLobbyManager {
       hostDisplayName: host?.displayName ?? defaultDisplayName(room.hostClientId),
       capacity: room.capacity,
       joinedCount,
+      selectedStartingMapId: room.setup.selectedStartingMapId,
       status: room.status,
     };
   }
@@ -517,6 +536,7 @@ class InMemoryLobbyManager {
       roomName: room.roomName,
       capacity: room.capacity,
       hostClientId: room.hostClientId,
+      selectedStartingMapId: room.setup.selectedStartingMapId,
       participants: room.participantIds.map((clientId): LobbyParticipantPayload => {
         const player = this.players.get(clientId);
         return {

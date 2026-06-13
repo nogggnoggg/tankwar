@@ -48,7 +48,7 @@ The lobby SHALL allow lobby players to send chat messages to other lobby players
 ---
 ### Requirement: Lobby Room Creation And Room List
 
-The lobby SHALL expose a Create Room action. A created room MUST have a hoster, a capacity, and a room status. Room capacity MUST be one of 4, 5, or 6, with 4 as the default capacity. Capacity MUST represent the maximum active player slots for the match, not the number of players required to start. The room list SHALL distinguish waiting rooms that accept staging participants, playing rooms that accept pending players while active plus pending occupancy is below capacity, and playing rooms that accept spectators after active plus pending occupancy reaches capacity.
+The lobby SHALL expose a Create Room action. A created room MUST have a hoster, a capacity, and a room status. Room capacity MUST be one of 4, 5, or 6, with 4 as the default capacity. Capacity MUST represent the maximum active player slots for the match, not the number of players required to start. The room list SHALL distinguish waiting rooms that accept staging participants, playing rooms that accept pending players while active plus pending occupancy is below capacity, and playing rooms that accept spectators after active plus pending occupancy reaches capacity. A gameplay room with no active players, pending players, or spectators MUST be removed from the lobby room list.
 
 #### Scenario: Hoster creates a four-player room
 
@@ -87,12 +87,46 @@ The lobby SHALL expose a Create Room action. A created room MUST have a hoster, 
 - **THEN** lobby state includes Alpha as an in-progress room with open player capacity
 - **THEN** a lobby client choosing Join Room for Alpha enters pending-player state rather than pure spectator state
 
+#### Scenario: Lobby updates playing room occupancy after active player leaves
+
+- **WHEN** room Alpha has capacity 4 and is already playing with active players p1, p2, and p3
+- **WHEN** p2 leaves or disconnects
+- **THEN** lobby state keeps Alpha in the room list because p1 and p3 remain active
+- **THEN** Alpha joined count is derived from current active players plus pending reservations
+- **THEN** a later lobby client can join Alpha as a pending player while active plus pending occupancy remains below capacity
+
 #### Scenario: Lobby lists capacity-filled playing room for spectator join
 
 - **WHEN** room Alpha has capacity 4 and active plus pending occupancy equals 4
 - **THEN** lobby state includes Alpha as an in-progress room that is full for player entry
 - **THEN** a lobby client choosing Join Room for Alpha enters spectator state
 - **THEN** spectator entry does not change Alpha capacity, active players, pending reservations, ready state, map votes, scores, or GameState
+
+#### Scenario: Lobby removes empty gameplay room
+
+- **WHEN** room Alpha is a gameplay room in the lobby room list
+- **WHEN** every active player, pending player, and spectator has left or disconnected from Alpha
+- **THEN** the next server:lobby-state payload excludes Alpha from rooms
+- **THEN** lobby clients no longer see Alpha as joinable, spectatable, or in progress
+
+
+<!-- @trace
+source: fix-multiplayer-disconnect-continue-room-cleanup
+updated: 2026-06-12
+code:
+  - server/lobby.ts
+  - src/App.tsx
+  - server/rooms.ts
+  - src/realtime/roomClient.ts
+  - server/gameLoop.ts
+  - src/realtime/lobbyClient.ts
+tests:
+  - src/realtime/__tests__/lobbyClient.test.ts
+  - server/__tests__/variablePlayerRoomsSpectators.test.ts
+  - server/__tests__/lobbyStaging.test.ts
+  - src/realtime/__tests__/roomClient.test.ts
+  - server/__tests__/roomGameLoop.test.ts
+-->
 
 ---
 ### Requirement: Room Staging Ready Gate
@@ -594,3 +628,274 @@ The project SHALL verify partial room start, pending entry from the lobby, over-
 - **THEN** the third browser shows pending-player state until the next round starts
 - **WHEN** a non-hoster exits a waiting room in a separate staging check
 - **THEN** that browser returns to the lobby screen and can use lobby controls
+
+---
+### Requirement: Visible Lobby Return From Gameplay Room
+
+The served browser UI SHALL let a client in multiplayer gameplay room mode return to the full lobby through the visible Lobby action. The Lobby action MUST use the existing client:leave-room contract for lobby-started rooms, clear local room-mode state for the leaving browser, keep the lobby socket available when the server remains reachable, and render the full lobby screen without stale room, staging, pending-player, spectator, match-ended, or abandoned gameplay controls. This requirement applies to active players, pending players, and spectators after gameplay has started.
+
+#### Scenario: Active player returns to lobby from gameplay
+
+- **WHEN** Alice is an active player in playing room Alpha through the lobby-started room flow
+- **WHEN** Alice chooses the visible Lobby action in the gameplay HUD
+- **THEN** Alice's browser emits client:leave-room for Alpha on the lobby room connection when that connection is connected
+- **THEN** Alice's browser clears room-mode state for Alpha
+- **THEN** Alice's browser renders the full lobby screen
+- **THEN** Alice no longer sees Alpha gameplay HUD, room roster, Ready, Map Vote, New Session, pending-player, spectator, match-ended, or abandoned room controls for Alpha
+
+#### Scenario: Pending player returns to lobby from gameplay view
+
+- **WHEN** Carol is pending-player in playing room Alpha with reservedPlayerId p3
+- **WHEN** Carol chooses the visible Lobby action
+- **THEN** Carol's browser emits client:leave-room for Alpha when connected
+- **THEN** Carol's browser returns to the full lobby screen
+- **THEN** Carol no longer sees the pending-player label or reserved slot for Alpha
+
+#### Scenario: Spectator returns to lobby from gameplay view
+
+- **WHEN** Eve is a spectator in playing room Alpha
+- **WHEN** Eve chooses the visible Lobby action
+- **THEN** Eve's browser emits client:leave-room for Alpha when connected
+- **THEN** Eve's browser returns to the full lobby screen
+- **THEN** Eve no longer sees spectator controls or spectator labels for Alpha
+
+#### Scenario: Continuing room state does not trap remaining clients
+
+- **WHEN** Bob and Carol remain connected to room Alpha after another active player leaves or disconnects
+- **WHEN** Bob and Carol receive server:room-state with roomStatus playing
+- **THEN** each browser keeps the visible Lobby action usable
+- **WHEN** Bob chooses Lobby
+- **THEN** Bob's browser clears Alpha room-mode state and renders the full lobby screen
+- **THEN** Carol remains in Alpha gameplay when at least two active players remain after Bob leaves
+
+#### Scenario: Terminal room state does not trap remaining client
+
+- **WHEN** Bob remains connected to room Alpha after another active player leaves or disconnects
+- **WHEN** Bob receives server:room-state with roomStatus abandoned
+- **THEN** Bob's browser keeps the visible Lobby action usable
+- **WHEN** Bob chooses Lobby
+- **THEN** Bob's browser clears Alpha room-mode state and renders the full lobby screen
+
+#### Scenario: Staging hoster close remains limited to staging
+
+- **WHEN** Alice is the hoster of room Alpha before gameplay starts
+- **WHEN** Alice exits or disconnects from the staging screen
+- **THEN** room Alpha closes and affected staging participants return to lobby with a room closed notification
+- **WHEN** room Alpha has already started gameplay
+- **THEN** Alice exiting or disconnecting from gameplay no longer uses staging hoster close behavior
+
+<!-- @trace
+source: fix-multiplayer-disconnect-continue-room-cleanup
+updated: 2026-06-12
+code:
+  - server/lobby.ts
+  - src/App.tsx
+  - server/rooms.ts
+  - src/realtime/roomClient.ts
+  - server/gameLoop.ts
+  - src/realtime/lobbyClient.ts
+tests:
+  - src/realtime/__tests__/lobbyClient.test.ts
+  - server/__tests__/variablePlayerRoomsSpectators.test.ts
+  - server/__tests__/lobbyStaging.test.ts
+  - src/realtime/__tests__/roomClient.test.ts
+  - server/__tests__/roomGameLoop.test.ts
+-->
+
+---
+### Requirement: Lobby Room Starting Map Selection
+
+The lobby SHALL let the room hoster choose a starting map from the validated map package catalog when creating a room. A created lobby room MUST store a server-accepted selectedStartingMapId from that catalog. Lobby room summaries and room staging state MUST expose the accepted selectedStartingMapId and map metadata so lobby clients, joining clients, and staging participants render the same starting map before gameplay starts. The starter map packages training-yard, crossfire, fortress-grid, and split-field MUST remain available, and valid additional package maps MUST be eligible starting maps.
+
+#### Scenario: Hoster creates room with selected starting map
+
+- **WHEN** Alice creates room Alpha with capacity 4 and selectedStartingMapId fortress-grid
+- **THEN** the server validates fortress-grid against the server map package catalog
+- **THEN** the server creates a room staging record for Alpha
+- **THEN** Alpha setup stores fortress-grid as the server-accepted selectedStartingMapId
+- **THEN** Alpha setup stores availableMapIds from the validated map package catalog
+- **THEN** Alice becomes the room hoster and first room participant
+
+#### Scenario: Room list displays selected starting map
+
+- **WHEN** lobby state includes room Alpha with selectedStartingMapId split-field
+- **THEN** the room summary payload exposes selectedStartingMapId split-field
+- **THEN** the lobby room row displays the Split Field map identity from validated map metadata before another client joins
+- **THEN** the room row still displays room name, hoster display name, joined count, capacity, and status
+
+#### Scenario: Staging screen displays selected starting map
+
+- **WHEN** Bob joins room Alpha before gameplay starts
+- **THEN** Bob receives room staging state for Alpha
+- **THEN** the staging payload exposes the same selectedStartingMapId accepted when Alpha was created
+- **THEN** Bob's staging screen displays the selected map identity from validated map metadata before Bob marks Ready
+
+#### Scenario: Additional package map is selectable
+
+- **WHEN** the validated map package catalog includes desert-base
+- **WHEN** Alice creates room Alpha with selectedStartingMapId desert-base
+- **THEN** Alpha setup stores desert-base as the server-accepted selectedStartingMapId
+- **THEN** lobby room summaries and staging state expose desert-base
+- **THEN** clients render Desert Base metadata from the validated map catalog
+
+#### Scenario: Unsupported create-room map falls back to default
+
+- **WHEN** a client sends client:create-room with selectedStartingMapId unknown-map
+- **THEN** the lobby server does not broadcast unknown-map in room summary or staging state
+- **THEN** the created room uses the validated default map id as selectedStartingMapId
+- **THEN** availableMapIds contains only map ids from the validated map package catalog
+- **THEN** no unsupported map id reaches the later room gameplay setup handoff
+
+##### Example: create-room selected map outcomes
+
+| Incoming selectedStartingMapId | Accepted selectedStartingMapId | Room is created |
+| ----------------------------- | ------------------------------ | --------------- |
+| training-yard | training-yard | yes |
+| crossfire | crossfire | yes |
+| fortress-grid | fortress-grid | yes |
+| split-field | split-field | yes |
+| desert-base when package is valid | desert-base | yes |
+| unknown-map | validated default map id | yes |
+
+<!-- @trace
+source: add-map-package-loader
+updated: 2026-06-13
+code:
+  - src/game/types.ts
+  - public/maps/catalog.json
+  - server/matchRecords.ts
+  - src/game/maps.ts
+  - src/RecentMatchRecordsPanel.tsx
+  - server/rooms.ts
+  - src/App.tsx
+  - public/maps/desert-base/map.json
+  - src/game/mapPackageSchema.ts
+  - public/maps/fortress-grid/map.json
+  - public/maps/split-field/map.json
+  - src/realtime/lobbyClient.ts
+  - src/realtime/events.ts
+  - src/realtime/roomClient.ts
+  - src/game/render.ts
+  - public/maps/crossfire/map.json
+  - public/maps/training-yard/map.json
+  - server/events.ts
+  - src/styles.css
+  - server/gameLoop.ts
+  - server/realtime.ts
+  - server/lobby.ts
+tests:
+  - src/game/__tests__/mapPackageSchema.test.ts
+  - src/game/__tests__/mapVoting.test.ts
+  - server/__tests__/variablePlayerRoomsSpectators.test.ts
+  - src/realtime/__tests__/events.test.ts
+  - server/__tests__/lobbyStaging.test.ts
+  - server/__tests__/realtimeServer.test.ts
+  - src/realtime/__tests__/roomClient.test.ts
+  - src/__tests__/recentMatchRecordsPanel.test.tsx
+  - src/realtime/__tests__/lobbyClient.test.ts
+  - src/game/__tests__/render.test.ts
+  - server/__tests__/roomGameLoop.test.ts
+  - server/__tests__/matchRecords.test.ts
+  - src/game/__tests__/matchFlow.test.ts
+-->
+
+---
+### Requirement: Production Lobby Residue Cleanup
+
+The lobby SHALL remove stale player and room records from the public deployment after explicit Lobby return, staging exit, gameplay leave, hoster leave, browser disconnect, and Socket.IO timeout cleanup. A fresh lobby state MUST NOT include validation residue such as room `Persistent Vertical 178134569453` or player `Persist A` after the cleanup has completed. Lobby room list and Server Players data MUST be derived from current connected lobby, staging, active player, pending-player, and spectator records only.
+
+#### Scenario: Fresh lobby excludes validation residue
+
+- **WHEN** a new browser session opens the public lobby after cleanup
+- **THEN** Server Players does not include `Persist A`
+- **THEN** Open Rooms does not include `Persistent Vertical 178134569453`
+- **THEN** lobby counts are derived from current connected records only
+
+#### Scenario: Visible Lobby action clears player room presence
+
+- **WHEN** an active player, pending player, or spectator chooses the visible Lobby action from a playing room
+- **THEN** the browser sends the existing leave-room contract when the room connection is available
+- **THEN** the server removes that client from its active, pending, or spectator role in that room
+- **THEN** the next lobby-state payload represents that client as a lobby player or removes it if the socket disconnected
+- **THEN** the room list excludes the room if no active players, pending players, or spectators remain
+
+#### Scenario: Disconnect timeout clears lobby player residue
+
+- **WHEN** a browser closes without delivering a client-side lifecycle disconnect
+- **WHEN** Socket.IO disconnect or heartbeat timeout processing runs for that socket
+- **THEN** the server removes the socket's lobby player record
+- **THEN** the server removes any staging participant, active player, pending-player reservation, or spectator record owned by that socket
+- **THEN** the next lobby-state payload excludes stale Server Players entries for that socket
+
+#### Scenario: Empty gameplay room is removed from lobby list
+
+- **WHEN** every active player, pending player, and spectator has left or disconnected from a gameplay room
+- **THEN** the next lobby-state payload excludes that room from Open Rooms
+- **THEN** the room cannot be joined, spectated, or displayed as an in-progress room
+- **THEN** a later room with the same display name starts from fresh room state
+
+#### Scenario: Cleanup broadcasts updated lobby state
+
+- **WHEN** cleanup changes any lobby player record or room list entry
+- **THEN** connected lobby clients receive a lobby-state payload reflecting the updated player counts and room list
+- **THEN** disconnected sockets do not remain visible through Server Players or Open Rooms
+
+<!-- @trace
+source: fix-production-url-and-stale-lobby-cleanup
+updated: 2026-06-13
+code:
+  - dist-server/maps/split-field/map.json
+  - public/maps/split-field/map.json
+  - src/styles.css
+  - public/maps/fortress-grid/map.json
+  - src/App.tsx
+  - zbpack.json
+  - src/game/mapPackageSchema.ts
+  - dist-server/maps/desert-base/map.json
+  - public/maps/catalog.json
+  - public/maps/desert-base/map.json
+  - tsconfig.node.json
+  - dist-server/maps/crossfire/map.json
+  - dist-server/index.js
+  - src/realtime/roomClient.ts
+  - public/maps/training-yard/map.json
+  - src/realtime/lobbyClient.ts
+  - zeabur-persistent.template.yaml
+  - scripts/zeabur-smoke.mjs
+  - server/events.ts
+  - package.json
+  - vite.server.config.ts
+  - AGENTS.md
+  - src/realtime/events.ts
+  - server/realtime.ts
+  - dist-server/maps/fortress-grid/map.json
+  - server/lobby.ts
+  - vite.server.config.js
+  - dist-server/maps/training-yard/map.json
+  - public/maps/crossfire/map.json
+  - src/game/maps.ts
+  - src/game/types.ts
+  - server/rooms.ts
+  - dist-server/maps/catalog.json
+  - vite.server.config.d.ts
+  - docs/deployment/zeabur.md
+  - CLAUDE.md
+  - server/gameLoop.ts
+  - src/RecentMatchRecordsPanel.tsx
+  - src/game/render.ts
+  - server/matchRecords.ts
+tests:
+  - src/__tests__/recentMatchRecordsPanel.test.tsx
+  - server/__tests__/roomGameLoop.test.ts
+  - src/game/__tests__/mapPackageSchema.test.ts
+  - server/__tests__/variablePlayerRoomsSpectators.test.ts
+  - src/realtime/__tests__/roomClient.test.ts
+  - src/game/__tests__/mapVoting.test.ts
+  - src/realtime/__tests__/lobbyClient.test.ts
+  - server/__tests__/lobbyStaging.test.ts
+  - src/game/__tests__/matchFlow.test.ts
+  - src/game/__tests__/render.test.ts
+  - server/__tests__/realtimeServer.test.ts
+  - server/__tests__/matchRecords.test.ts
+  - src/realtime/__tests__/events.test.ts
+-->

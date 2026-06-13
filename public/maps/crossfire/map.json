@@ -1,0 +1,44 @@
+{
+  "mapId": "crossfire",
+  "name": "Crossfire",
+  "difficulty": "normal",
+  "arena": {
+    "width": 960,
+    "height": 640
+  },
+  "spawns": {
+    "p1": { "position": { "x": 120, "y": 510 }, "rotation": -0.39269908169872414 },
+    "p2": { "position": { "x": 840, "y": 130 }, "rotation": 2.748893571891069 },
+    "p3": { "position": { "x": 480, "y": 120 }, "rotation": 1.5707963267948966 },
+    "p4": { "position": { "x": 480, "y": 520 }, "rotation": -1.5707963267948966 },
+    "p5": { "position": { "x": 130, "y": 320 }, "rotation": 0 },
+    "p6": { "position": { "x": 830, "y": 320 }, "rotation": 3.141592653589793 }
+  },
+  "obstacles": [
+    {
+      "obstacleId": "crossfire-north-left",
+      "position": { "x": 245, "y": 110 },
+      "size": { "x": 88, "y": 160 }
+    },
+    {
+      "obstacleId": "crossfire-south-right",
+      "position": { "x": 627, "y": 370 },
+      "size": { "x": 88, "y": 160 }
+    },
+    {
+      "obstacleId": "crossfire-center",
+      "position": { "x": 426, "y": 278 },
+      "size": { "x": 108, "y": 84 }
+    },
+    {
+      "obstacleId": "crossfire-south-left",
+      "position": { "x": 250, "y": 465 },
+      "size": { "x": 170, "y": 46 }
+    },
+    {
+      "obstacleId": "crossfire-north-right",
+      "position": { "x": 540, "y": 130 },
+      "size": { "x": 170, "y": 46 }
+    }
+  ]
+}

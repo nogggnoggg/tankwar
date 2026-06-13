@@ -471,4 +471,105 @@ describe("room browser client", () => {
       },
     ]);
   });
+
+  it("keeps abandoned room state joined so the UI can offer lobby return", () => {
+    const onStateChange = vi.fn();
+    createRoomClient({
+      getSetupSnapshot: () => createClientSetupSnapshot(3, "training-yard", ["training-yard"]),
+      onStateChange,
+    });
+    mockRuntime.trigger(REALTIME_EVENTS.SERVER_ROOM_JOINED, {
+      roomId: "alpha",
+      clientId: "room-socket-1",
+      role: "player",
+      playerId: "p2",
+      roomStatus: "playing",
+      setup: createClientSetupSnapshot(3, "training-yard", ["training-yard", "crossfire"]),
+    });
+
+    mockRuntime.trigger(REALTIME_EVENTS.SERVER_ROOM_STATE, {
+      roomId: "alpha",
+      roomStatus: "abandoned",
+      players: [
+        {
+          playerId: "p2",
+          clientId: "room-socket-1",
+          displayName: "Bob",
+          connected: true,
+          roundStatus: "active",
+        },
+      ],
+      pendingPlayers: [],
+      spectators: [],
+      tick: 2,
+      serverTime: "2026-06-08T10:00:01.000Z",
+      gameState: createInitialGameState(),
+      readyPlayerIds: [],
+      newSessionRequest: null,
+    });
+
+    expect(onStateChange).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        matchEnded: null,
+        playerId: "p2",
+        role: "player",
+        roomId: "alpha",
+        roomState: expect.objectContaining({ roomStatus: "abandoned" }),
+        status: "joined",
+      }),
+    );
+  });
+
+  it("clears stale room state when the room socket disconnects", () => {
+    const onStateChange = vi.fn();
+    const client = createRoomClient({
+      getSetupSnapshot: () => createClientSetupSnapshot(3, "training-yard", ["training-yard"]),
+      onStateChange,
+    });
+    mockRuntime.socket.connected = true;
+    client.joinRoom("alpha");
+    mockRuntime.trigger(REALTIME_EVENTS.SERVER_ROOM_JOINED, {
+      roomId: "alpha",
+      clientId: "room-socket-1",
+      role: "player",
+      playerId: "p1",
+      roomStatus: "playing",
+      setup: createClientSetupSnapshot(3, "training-yard", ["training-yard", "crossfire"]),
+    });
+    mockRuntime.trigger(REALTIME_EVENTS.SERVER_ROOM_STATE, {
+      roomId: "alpha",
+      roomStatus: "abandoned",
+      players: [
+        {
+          playerId: "p1",
+          clientId: null,
+          displayName: "Alice",
+          connected: false,
+          roundStatus: "active",
+        },
+      ],
+      pendingPlayers: [],
+      spectators: [],
+      tick: 1,
+      serverTime: "2026-06-08T10:00:00.000Z",
+      gameState: createInitialGameState(),
+      readyPlayerIds: [],
+      newSessionRequest: null,
+    });
+
+    mockRuntime.trigger("disconnect");
+
+    expect(onStateChange).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        errorMessage: null,
+        matchEnded: null,
+        playerId: null,
+        reservedPlayerId: null,
+        role: null,
+        roomId: null,
+        roomState: null,
+        status: "disconnected",
+      }),
+    );
+  });
 });

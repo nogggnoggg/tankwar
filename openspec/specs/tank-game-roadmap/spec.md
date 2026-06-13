@@ -17,9 +17,11 @@ The project intentionally consolidates the former `frontend-game` current spec i
 | 2 | `add-node-socket-server` | completed | Node.js, Express, Socket.IO connection, and event contract basics | Phase 1.6 completed with explicit pre-match starting-map selection, fullscreen local map-cycle behavior, `MatchConfig.roundsPerMap`, `MapDefinition`, `MapVoteState`, `mapCycle` lifecycle, and injected map-vote tie-breaker recorded in this spec | Local server serves the app and two browser tabs can connect, disconnect, and exchange test Socket.IO events | Implemented: local Node.js Express server serving built `dist`, same-origin Socket.IO endpoint, shared realtime event contract module, browser realtime status UI, `client:hello` setup snapshot with `roundsPerMap`, selected starting map id, and available map ids, `server:welcome`, `server:client-count` as Socket.IO socket-count status, and Phase 2 test message exchange verified by Vitest and browser smoke | Phase 3 must reference the `realtime-server` current spec and reuse Phase 2 connection lifecycle, Socket.IO client identity, shared event names, setup snapshot fields, socket-count status semantics, and two-client integration test approach before adding rooms, input synchronization, or a server-authoritative game loop |
 | 3 | `add-room-server-game-loop` | completed | Rooms, server authoritative game loop, and realtime state broadcast | Phase 2 completed with local Express/Socket.IO server behavior and the `realtime-server` current spec | Two browser clients can join the same room, send inputs, receive server-controlled `gameState`, and complete a 1v1 match | Implemented: in-memory two-player rooms, p1/p2 slot assignment, shared room event contracts, server-owned `GameState` tick loop, serialized `PlayerInput` synchronization, room state broadcasts, ready/map-vote transitions, match-ended payload, server-owned disconnect cleanup, browser page lifecycle socket disconnect cleanup, browser room client integration with slot-independent WASD/Space room controls, and two-client Socket.IO integration verification | Phase 4 replaces the test-style direct room entry with player names, lobby chat, explicit Create Room, room list, and room staging; realtime socket count remains diagnostic status and not lobby player count, room participant count, or match-record source data |
 | 4 | `add-lobby-room-staging` / `complete-lobby-room-staging-flow` / `separate-lobby-screen-ux` / `add-lobby-server-player-panel` | completed | Player profile, lobby chat, explicit room creation, room list, room preparation lifecycle, lobby-first UX, and server player presence clarity | Phase 3 delivered 1v1 room loop behavior plus corrected socket-count and disconnect semantics | Players can set display names, chat in a full-page lobby, create 4/5/6-player staging rooms, join from a compact room list, see server player presence grouped by lobby versus room/staging state, ready in a full-page preparation screen, exit rooms, and receive kick or room-closed notifications without the playfield interfering | Implemented: functional lobby/staging, independent lobby and staging screens, expanded lobby chat, debug-only diagnostics, Server Players panel, status-colored player names, compact Open Rooms rows, and served-browser desktop/narrow verification | Phase 5 consumes verified ready-to-start staging rooms with capacity 4, 5, or 6 from the refined lobby and independent staging screen; Phase 5 owns 4-6 player gameplay, late-join spectators, and hit-player spectating |
-| 5 | `add-variable-player-rooms-spectators` | completed | Variable player slots, 4-6 player game state, and spectator flow | Phase 4 delivered verified lobby profile, room capacity, participants, ready-to-start staging handoff, independent lobby screen, independent staging screen, expanded lobby chat, debug-only diagnostics, Server Players panel, status-colored player names, and compact Open Rooms rows in the served game UI | A full 4/5/6-player ready room can start gameplay; late joiners enter spectator mode after gameplay starts; hit players can spectate until the round ends | Implemented: capacity-derived p1-p6 gameplay rosters, p1-p6 map spawns, multi-player hit elimination and round spectating, all-player map voters, ranked `server:match-ended` participant results, late spectator role with `playerId: null`, spectator-safe room client commands, multiplayer roster/spectator UI, and responsive served-browser verification | Phase 6 match records use `ServerMatchEndedPayload.winnerPlayerId`, `participants`, `finalScores`, timestamps, rounds-per-map, ending map id, and map-cycle fields from the Phase 5 multi-player result shape |
-| 6 | `add-match-records` | planned | Multi-player match result persistence and recent match reads | Phase 5 delivered multi-player match completion behavior and ranked `server:match-ended` payloads | Completed multi-player matches are persisted once per match and recent match results are readable from the frontend | Planned: `match-records` spec and persistence implementation | Local MVP has enough behavior and records to prepare deployment validation |
-| 7 | `deploy-zeabur` | planned | Deployment, environment configuration, and online stability checks | Phase 6 delivered local MVP with records | Zeabur deployment serves the app and supports online lobby, staging, and multi-player match validation with basic disconnect and room cleanup behavior | Planned: `deployment` spec and deployment configuration | MVP is online and ready for post-MVP enhancements |
+| 5 | `add-variable-player-rooms-spectators` | completed | Variable player slots, 4-6 player game state, and spectator flow | Phase 4 delivered verified lobby profile, room capacity, participants, ready-to-start staging handoff, independent lobby screen, independent staging screen, expanded lobby chat, debug-only diagnostics, Server Players panel, status-colored player names, and compact Open Rooms rows in the served game UI | A full 4/5/6-player ready room can start gameplay; late joiners enter spectator mode after gameplay starts; hit players can spectate until the round ends | Implemented: capacity-derived p1-p6 gameplay rosters, p1-p6 map spawns, multi-player hit elimination and round spectating, all-player map voters, ranked `server:match-ended` participant results, late spectator role with `playerId: null`, spectator-safe room client commands, multiplayer roster/spectator UI, and responsive served-browser verification | Phase 5.5 extends multiplayer rooms with the four-map catalog and starting-map selection before Phase 6 records persist `endingMapId` |
+| 5.5 | `add-multiplayer-map-selection-new-maps` | completed | Multiplayer map catalog expansion and starting-map selection | Phase 5 delivered 4/5/6-player server-authoritative rooms, ranked match-ended results, and spectator flows | Create Room can select the first multiplayer map cycle map; multiplayer room list and staging surfaces show the selected map; map-vote still occurs only after a completed map cycle | Implemented: four playable maps (`training-yard`, `crossfire`, `fortress-grid`, `split-field`) with p1-p6 spawns, room setup carrying `selectedStartingMapId`, room list/staging map display, and multiplayer map-vote continuity | Phase 5.6 replaces the former hard-coded catalog handoff with validated static map packages while preserving the starter maps |
+| 5.6 | `add-map-package-loader` | completed | Static map package validation and shared map registry | Phase 5.5 delivered four starter maps, Create Room starting-map selection, room/staging map display, and map-cycle map-vote continuity | Map definitions load from validated static map packages; the starter maps remain available; valid additional static packages can extend the catalog without changing a hard-coded `MapId` union | Implemented: static map package catalog, starter map package files for `training-yard`, `crossfire`, `fortress-grid`, and `split-field`, shared validation/schema behavior, and package-backed map registry use across frontend/server flows | Phase 6 match records persist package-backed `endingMapId` and `mapCycle` from the completed multiplayer result |
+| 6 | `add-match-records` | completed | Multi-player match result persistence and recent match reads | Phase 5.6 delivered validated static map packages plus ranked `server:match-ended` payloads with package-backed ending map and map cycle | Completed multi-player matches are persisted once per match and recent match results are readable from the frontend | Implemented: local JSON match record store at `.data/match-records.json`, `MATCH_RECORDS_FILE` override, deterministic record ids, duplicate suppression, 50-record retention, `client:match-records-request`, `server:match-records-state`, and Lobby Recent Results UI | Phase 7 deployment must read `openspec/specs/match-records/spec.md` and configure persistent storage for `MATCH_RECORDS_FILE` before online validation |
+| 7 | `deploy-zeabur` / `fix-production-url-and-stale-lobby-cleanup` | completed | Deployment, environment configuration, online stability checks, canonical URL ownership, and production lobby cleanup | Phase 6 delivered local MVP with persisted recent match records and the `MATCH_RECORDS_FILE` storage path contract | Zeabur deployment serves the app at the canonical volume-backed URL, supports online lobby, staging, multi-player match validation, recent match record reads, and stale disconnect/room cleanup behavior | Implemented: Zeabur deployment configuration, production build/start, persistent match-record storage, health checks, public Socket.IO validation, browser multiplayer validation, canonical `https://tankwar.zeabur.app` binding to the volume-backed service, legacy service public-domain removal, and stale lobby residue cleanup for `Persistent Vertical 178134569453` / `Persist A` | MVP is online at `https://tankwar.zeabur.app`; `https://tankwar-persistent.zeabur.app` remains only as a service alias, and future work remains post-MVP auth, database-backed records, scaling, multi-instance room state, and map marketplace behavior |
 
 ## Required Current Specs By Phase
 
@@ -35,8 +37,10 @@ This roadmap is the mandatory starting point for future TankWar proposals. When 
 | 3 | `add-room-server-game-loop` | `openspec/specs/tank-game-roadmap/spec.md`, `openspec/specs/realtime-server/spec.md` |
 | 4 | `add-lobby-room-staging` / `complete-lobby-room-staging-flow` / `separate-lobby-screen-ux` / `add-lobby-server-player-panel` | `openspec/specs/tank-game-roadmap/spec.md`, `openspec/specs/realtime-server/spec.md`, `openspec/specs/room-game-loop/spec.md`, `openspec/specs/lobby-room-staging/spec.md` |
 | 5 | `add-variable-player-rooms-spectators` | `openspec/specs/tank-game-roadmap/spec.md`, `openspec/specs/realtime-server/spec.md`, `openspec/specs/room-game-loop/spec.md`, `openspec/specs/lobby-room-staging/spec.md`, `openspec/specs/variable-player-rooms-spectators/spec.md` |
-| 6 | `add-match-records` | `openspec/specs/tank-game-roadmap/spec.md`, `openspec/specs/realtime-server/spec.md`, `openspec/specs/room-game-loop/spec.md`, `openspec/specs/lobby-room-staging/spec.md`, `openspec/specs/variable-player-rooms-spectators/spec.md` |
-| 7 | `deploy-zeabur` | `openspec/specs/tank-game-roadmap/spec.md`, `openspec/specs/realtime-server/spec.md`, `openspec/specs/room-game-loop/spec.md`, `openspec/specs/lobby-room-staging/spec.md`, `openspec/specs/variable-player-rooms-spectators/spec.md`, future `openspec/specs/match-records/spec.md` after Phase 6 archives |
+| 5.5 | `add-multiplayer-map-selection-new-maps` | `openspec/specs/tank-game-roadmap/spec.md`, `openspec/specs/realtime-server/spec.md`, `openspec/specs/room-game-loop/spec.md`, `openspec/specs/lobby-room-staging/spec.md`, `openspec/specs/variable-player-rooms-spectators/spec.md` |
+| 5.6 | `add-map-package-loader` | `openspec/specs/tank-game-roadmap/spec.md`, `openspec/specs/realtime-server/spec.md`, `openspec/specs/room-game-loop/spec.md`, `openspec/specs/lobby-room-staging/spec.md`, `openspec/specs/variable-player-rooms-spectators/spec.md`, `openspec/specs/map-package-loader/spec.md` |
+| 6 | `add-match-records` | `openspec/specs/tank-game-roadmap/spec.md`, `openspec/specs/realtime-server/spec.md`, `openspec/specs/room-game-loop/spec.md`, `openspec/specs/lobby-room-staging/spec.md`, `openspec/specs/variable-player-rooms-spectators/spec.md`, `openspec/specs/map-package-loader/spec.md`, `openspec/specs/match-records/spec.md` |
+| 7 | `deploy-zeabur` | `openspec/specs/tank-game-roadmap/spec.md`, `openspec/specs/realtime-server/spec.md`, `openspec/specs/room-game-loop/spec.md`, `openspec/specs/lobby-room-staging/spec.md`, `openspec/specs/variable-player-rooms-spectators/spec.md`, `openspec/specs/map-package-loader/spec.md`, `openspec/specs/match-records/spec.md`, `openspec/specs/deployment/spec.md` |
 
 When a future proposal archives and creates or modifies a current spec that later phases must depend on, the archive/apply work MUST update this table and the matching roadmap handoff so later agents can discover the required context by reading only this roadmap as the entry point.
 
@@ -61,6 +65,11 @@ When a future proposal archives and creates or modifies a current spec that late
 | 2026-06-09 | `add-lobby-server-player-panel` applied | User review found that the independent lobby still needed a clearer server presence area, a slightly narrower rooms section, state-colored player names, and compact Open Rooms rows. Phase 4 UX refinement now requires a Server Players panel between Lobby rooms and Lobby Chat before Phase 5 starts. | This `tank-game-roadmap` spec for corrective phase status; `lobby-room-staging` current spec for Phase 4 player-facing UX |
 | 2026-06-10 | `add-lobby-server-player-panel` completed | Completed the final Phase 4 UX refinement: Server Players panel, lobby versus in-room/staging player counts, status-colored player names, compact Open Rooms rows, and responsive desktop/narrow browser verification. Phase 4 is now completed and Phase 5 may begin from the verified lobby/staging handoff. | This `tank-game-roadmap` spec for Phase 4 completion; `lobby-room-staging` current spec for Phase 4 player-facing UX |
 | 2026-06-10 | `add-variable-player-rooms-spectators` applied | Completed Phase 5 multiplayer gameplay: 4/5/6-player staging rooms start server-authoritative gameplay with stable p1-pN assignment, hit players spectate until round reset, late joiners enter spectator mode, room payloads expose player and spectator snapshots, and match-ended payloads use ranked multiplayer participant results. | This `tank-game-roadmap` spec for Phase 5 completion; `variable-player-rooms-spectators` current spec for multiplayer gameplay and spectator behavior |
+| 2026-06-13 | `add-multiplayer-map-selection-new-maps` archived | Completed Phase 5.5 multiplayer map selection: the playable catalog contains `training-yard`, `crossfire`, `fortress-grid`, and `split-field`; Create Room selects the starting multiplayer map; room list and staging display the selected map; gameplay map-vote remains map-cycle based. | This `tank-game-roadmap` spec for Phase 5.5 handoff; `realtime-server`, `room-game-loop`, `lobby-room-staging`, and `variable-player-rooms-spectators` current specs for map-selection contracts |
+| 2026-06-13 | `add-map-package-loader` archived | Completed Phase 5.6 map package loading: map definitions load from validated static map packages, the starter maps remain available as packages, and valid additional static packages can extend the catalog without changing a hard-coded `MapId` union. | This `tank-game-roadmap` spec for Phase 5.6 handoff; `map-package-loader` current spec for package validation and registry behavior |
+| 2026-06-13 | `add-match-records` applied | Completed Phase 6 local match records: completed server-authoritative multiplayer matches persist once to the local JSON store, browsers request recent records through realtime events, and the Lobby displays Recent Results without changing Local Practice or active gameplay. | This `tank-game-roadmap` spec for Phase 6 completion; `match-records` current spec for persistence, recent reads, and `MATCH_RECORDS_FILE` deployment handoff |
+| 2026-06-13 | `deploy-zeabur` archived | Completed Phase 7 Zeabur MVP deployment: production build/start configuration, persistent `/data` match-record storage, health and Socket.IO smoke validation, public browser lobby/staging/gameplay validation, and deployment documentation were recorded. At archive time the validated volume-backed play URL is `https://tankwar-persistent.zeabur.app`; `https://tankwar.zeabur.app` remains a legacy direct-deploy URL that must be moved or disabled by follow-up work. | `deployment` current spec for deployed behavior; this roadmap for post-MVP handoff |
+| 2026-06-13 | `fix-production-url-and-stale-lobby-cleanup` applied | Moved the canonical play URL `https://tankwar.zeabur.app` to the volume-backed `tankwar-persistent` service, removed that domain from the legacy non-volume `tankwar` service, redeployed cleanup hardening, and validated canonical lobby/staging/gameplay/match completion/Recent Results. Public validation completed room `room-5` with `Codex Canonical A wins`; the browser lobby then showed Rooms 0, Server Players 0, no `Persistent Vertical 178134569453`, and no `Persist A`. | `deployment` current spec for canonical URL behavior; this roadmap for production URL and stale lobby cleanup completion |
 
 ## Current Phase 1.5 Summary
 
@@ -166,6 +175,63 @@ Phase 5 current behavior:
 - Completed multiplayer matches emit a ranked `server:match-ended` payload with `winnerPlayerId`, `winnerClientId`, `participants`, `finalScores`, timestamps, duration, rounds per map, ending map id, and map cycle.
 - Phase 6 match records must persist the Phase 5 ranked multiplayer result shape rather than the earlier Phase 3 winner/loser pair.
 
+## Current Phase 5.5 Summary
+
+Phase 5.5 is the completed multiplayer map selection enhancement between Phase 5 gameplay and Phase 6 records.
+
+Phase 5.5 current behavior:
+
+- The local playable map catalog contains `training-yard`, `crossfire`, `fortress-grid`, and `split-field`.
+- Every supported multiplayer map provides p1 through p6 spawn definitions.
+- Create Room selects the starting map for the first multiplayer map cycle.
+- Lobby room list and room staging surfaces display the server-accepted starting map.
+- Multiplayer map selection after gameplay starts still uses map-vote only after the configured `roundsPerMap` map cycle completes.
+- Phase 6 match records persist the completed room result's `endingMapId` and `mapCycle` rather than deriving map identity from lobby UI state.
+
+## Current Phase 5.6 Summary
+
+Phase 5.6 is the completed map package loader enhancement between multiplayer map selection and match records. It preserves the starter maps while moving map identity and definitions out of a hard-coded TypeScript-only catalog.
+
+Phase 5.6 current behavior:
+
+- Map definitions load from validated static map package files.
+- The starter maps `training-yard`, `crossfire`, `fortress-grid`, and `split-field` remain required package-backed maps.
+- Valid additional static map packages can extend the catalog without changing a hard-coded `MapId` union.
+- Frontend and server flows inherit the shared package-backed map registry contract.
+- User-uploaded maps, map marketplace behavior, and map editor behavior remain outside Phase 5.6.
+
+## Current Phase 6 Summary
+
+Phase 6 is the completed local match records phase. It persists completed server-authoritative multiplayer room results and exposes recent records to connected browser clients without adding an external database or changing Local Practice.
+
+Phase 6 current behavior:
+
+- Completed multiplayer room matches create one `MatchRecordPayload` derived from the exact emitted `ServerMatchEndedPayload`.
+- `MatchRecordPayload.recordId` is deterministic from `roomId`, `startedAt`, `endedAt`, `winnerPlayerId`, and `mapCycle`; duplicate completion attempts keep one record.
+- The default local store is `.data/match-records.json`, and `MATCH_RECORDS_FILE` overrides the full storage path for deployment.
+- The JSON file shape is `{ "schemaVersion": 1, "records": [...] }`; missing files start empty, corrupt files fail loudly, and stored records are capped at the 50 newest by `endedAt`.
+- Browsers request recent records with `client:match-records-request`; the server responds and refreshes connected clients with `server:match-records-state`.
+- Recent reads are newest-first with default limit 10, minimum 1, and maximum 20.
+- The Lobby displays Recent Results with winner, ending map, duration, map cycle, and ranking summary while Local Practice, room creation, staging, active gameplay, and the match-ended overlay remain separate flows.
+- Phase 7 deployment must read `openspec/specs/match-records/spec.md` and configure persistent storage for `MATCH_RECORDS_FILE`; Phase 6 does not provision Zeabur services, databases, volumes, domains, or online validation.
+
+## Current Phase 7 Summary
+
+Phase 7 is the completed Zeabur MVP deployment phase. It provides a public deployed baseline with production build/start behavior, persistent match-record storage, health checks, Socket.IO validation, and browser lobby/staging/gameplay validation.
+
+Phase 7 current behavior:
+
+- The deployment current source of truth is `openspec/specs/deployment/spec.md`.
+- Production build emits the Vite frontend under `dist` and a Node-runnable server under `dist-server`.
+- Production start serves the built frontend and Socket.IO from the same origin, using Zeabur-provided `PORT` and deployment `HOST` configuration.
+- Match records persist through `MATCH_RECORDS_FILE=/data/match-records.json` on the mounted persistent volume.
+- The canonical player-facing URL is `https://tankwar.zeabur.app`, and it routes to the volume-backed `tankwar-persistent` service.
+- `https://tankwar-persistent.zeabur.app` remains provisioned as a service alias for the same volume-backed service, not as the primary player URL.
+- The legacy direct-deploy non-volume `tankwar` service (`6a2d20002871baed5fc636bf`) no longer owns a public domain; `tankwar.zeabur.app` was removed from it during `fix-production-url-and-stale-lobby-cleanup`.
+- Production validation after cleanup completed room `room-5` on the canonical URL, persisted a Recent Results entry for `Codex Canonical A wins`, and confirmed the public lobby had Rooms 0, Server Players 0, no `Persistent Vertical 178134569453`, and no `Persist A`.
+- Host leave, browser close/disconnect, Socket.IO cleanup, return-to-lobby, pending-player, spectator, and empty-room cleanup are covered by the current test suite and redeployed production behavior.
+- Authentication, custom domain automation, database-backed records, Redis or Socket.IO adapter scaling, multi-instance room state, and map marketplace behavior remain post-MVP boundaries.
+
 ## Requirements
 
 ### Requirement: Roadmap Owns Phase Sequencing
@@ -189,6 +255,7 @@ The TankWar roadmap SHALL define the ordered proposal groups used to develop the
 | 3 | `add-room-server-game-loop` | Rooms, server authoritative game loop, and realtime state broadcast |
 | 4 | `add-lobby-room-staging` | Player profile, lobby chat, explicit room creation, room list, and room preparation lifecycle |
 | 5 | `add-variable-player-rooms-spectators` | 4-6 player gameplay model, variable player slots, late-join spectators, and hit-player spectating |
+| 5.5 | `add-multiplayer-map-selection-new-maps` | Multiplayer map catalog expansion and starting-map selection |
 | 6 | `add-match-records` | Multi-player match result persistence and recent match reads |
 | 7 | `deploy-zeabur` | Deployment, environment configuration, and online stability checks |
 
@@ -302,8 +369,9 @@ The TankWar roadmap SHALL define the current spec files each phase proposal MUST
 | ----- | ---------------------- |
 | 4 | `openspec/specs/tank-game-roadmap/spec.md`, `openspec/specs/realtime-server/spec.md`, `openspec/specs/room-game-loop/spec.md`, `openspec/specs/lobby-room-staging/spec.md` |
 | 5 | `openspec/specs/tank-game-roadmap/spec.md`, `openspec/specs/realtime-server/spec.md`, `openspec/specs/room-game-loop/spec.md`, `openspec/specs/lobby-room-staging/spec.md` |
-| 6 | `openspec/specs/tank-game-roadmap/spec.md`, `openspec/specs/realtime-server/spec.md`, `openspec/specs/room-game-loop/spec.md`, `openspec/specs/lobby-room-staging/spec.md`, future multiplayer gameplay spec after Phase 5 archives |
-| 7 | `openspec/specs/tank-game-roadmap/spec.md`, `openspec/specs/realtime-server/spec.md`, `openspec/specs/room-game-loop/spec.md`, `openspec/specs/lobby-room-staging/spec.md`, future multiplayer gameplay spec after Phase 5 archives, future `openspec/specs/match-records/spec.md` after Phase 6 archives |
+| 5.6 | `openspec/specs/tank-game-roadmap/spec.md`, `openspec/specs/realtime-server/spec.md`, `openspec/specs/room-game-loop/spec.md`, `openspec/specs/lobby-room-staging/spec.md`, `openspec/specs/variable-player-rooms-spectators/spec.md`, `openspec/specs/map-package-loader/spec.md` |
+| 6 | `openspec/specs/tank-game-roadmap/spec.md`, `openspec/specs/realtime-server/spec.md`, `openspec/specs/room-game-loop/spec.md`, `openspec/specs/lobby-room-staging/spec.md`, `openspec/specs/variable-player-rooms-spectators/spec.md`, `openspec/specs/map-package-loader/spec.md`, `openspec/specs/match-records/spec.md` |
+| 7 | `openspec/specs/tank-game-roadmap/spec.md`, `openspec/specs/realtime-server/spec.md`, `openspec/specs/room-game-loop/spec.md`, `openspec/specs/lobby-room-staging/spec.md`, `openspec/specs/variable-player-rooms-spectators/spec.md`, `openspec/specs/map-package-loader/spec.md`, `openspec/specs/match-records/spec.md`, `openspec/specs/deployment/spec.md` |
 
 #### Scenario: Archive-created current spec updates later phase context
 
@@ -1035,3 +1103,431 @@ The roadmap SHALL record the corrected Phase 5 room New Session behavior after t
 - **WHEN** fix-room-new-session-active-player-consensus is completed and archived
 - **THEN** the roadmap timeline records this corrective change after fix-partial-room-start-pending-player-join
 - **THEN** the timeline entry identifies the fixed behavior as server-authoritative active-player consensus for multiplayer room New Session
+
+---
+### Requirement: Roadmap Records Multiplayer Disconnect Continuation Correction
+
+The roadmap SHALL record fix-multiplayer-disconnect-continue-room-cleanup as a Phase 5 corrective bug fix. The recorded Phase 5 behavior MUST state that active player leave or disconnect keeps gameplay running when at least two active players remain, that later ready/map-vote/New Session/match-result thresholds use the current active roster, and that empty gameplay rooms are removed from the Lobby room list.
+
+#### Scenario: Roadmap records continuation behavior
+
+- **WHEN** fix-multiplayer-disconnect-continue-room-cleanup is completed and archived
+- **THEN** the Phase 5 roadmap summary records that 3-6 player rooms continue after an active player leaves or disconnects while at least two active players remain
+- **THEN** the summary records that two-player or fewer-than-two-active-player rooms become non-playable after an active player leaves or disconnects
+- **THEN** the summary records that empty gameplay rooms are removed from the Lobby room list
+
+#### Scenario: Roadmap timeline records the corrective bug fix
+
+- **WHEN** fix-multiplayer-disconnect-continue-room-cleanup is completed and archived
+- **THEN** the roadmap timeline records this corrective change after fix-room-exit-disconnect-lobby-return
+- **THEN** the timeline entry identifies the fixed behavior as multiplayer disconnect continuation, current active roster thresholds, visible Lobby return, and empty lobby room cleanup
+- **THEN** later agents can discover the corrected Phase 5 behavior by reading the roadmap before creating Phase 6 or deployment changes
+
+<!-- @trace
+source: fix-multiplayer-disconnect-continue-room-cleanup
+updated: 2026-06-12
+code:
+  - server/lobby.ts
+  - src/App.tsx
+  - server/rooms.ts
+  - src/realtime/roomClient.ts
+  - server/gameLoop.ts
+  - src/realtime/lobbyClient.ts
+tests:
+  - src/realtime/__tests__/lobbyClient.test.ts
+  - server/__tests__/variablePlayerRoomsSpectators.test.ts
+  - server/__tests__/lobbyStaging.test.ts
+  - src/realtime/__tests__/roomClient.test.ts
+  - server/__tests__/roomGameLoop.test.ts
+-->
+
+---
+### Requirement: Roadmap Records Phase 5.5 Multiplayer Map Selection Enhancement
+
+The roadmap SHALL record add-multiplayer-map-selection-new-maps as a Phase 5.5 enhancement between completed Phase 5 multiplayer gameplay and planned Phase 6 match records. The recorded Phase 5.5 behavior MUST state that the local map catalog contains exactly four playable maps, Create Room exposes starting map selection for multiplayer rooms, room list and staging surfaces display the server-accepted starting map, and multiplayer map-vote still occurs only after a completed map cycle.
+
+#### Scenario: Roadmap inserts Phase 5.5 before match records
+
+- **WHEN** add-multiplayer-map-selection-new-maps is completed and archived
+- **THEN** the roadmap table records Phase 5.5 after add-variable-player-rooms-spectators
+- **THEN** the roadmap table keeps add-match-records after Phase 5.5
+- **THEN** the Phase 6 handoff identifies the expanded four-map catalog and multiplayer map selection contract as completed prerequisites
+
+#### Scenario: Roadmap records four-map catalog contract
+
+- **WHEN** later agents read the Current Phase 5 or Phase 5.5 summary
+- **THEN** the summary identifies training-yard, crossfire, fortress-grid, and split-field as the supported playable local maps
+- **THEN** the summary states that every supported map provides p1 through p6 spawn definitions
+- **THEN** the summary states that Phase 6 match records still persist endingMapId from the server match-ended payload
+
+#### Scenario: Roadmap records map-cycle selection boundary
+
+- **WHEN** later agents read the roadmap before creating Phase 6 or deployment changes
+- **THEN** the roadmap states that Create Room selects the first map cycle starting map
+- **THEN** the roadmap states that gameplay map selection uses map-vote only after the configured roundsPerMap map cycle completes
+- **THEN** the roadmap does not describe per-round map selection as current behavior
+
+##### Example: Phase 5.5 ordering
+
+| Order | Proposal Group | Status | Handoff |
+| ----- | -------------- | ------ | ------- |
+| 5 | add-variable-player-rooms-spectators | completed | 4-6 player gameplay and spectator contracts |
+| 5.5 | add-multiplayer-map-selection-new-maps | completed after archive | four-map catalog, Create Room starting map selection, map-cycle map-vote |
+| 6 | add-match-records | planned | persist ranked multiplayer results including endingMapId |
+
+<!-- @trace
+source: add-multiplayer-map-selection-new-maps
+updated: 2026-06-13
+code:
+  - src/App.tsx
+  - src/realtime/lobbyClient.ts
+  - src/styles.css
+  - server/lobby.ts
+  - src/game/types.ts
+  - src/realtime/roomClient.ts
+  - src/realtime/events.ts
+  - server/gameLoop.ts
+  - src/game/maps.ts
+  - server/rooms.ts
+tests:
+  - server/__tests__/roomGameLoop.test.ts
+  - server/__tests__/variablePlayerRoomsSpectators.test.ts
+  - src/game/__tests__/matchFlow.test.ts
+  - server/__tests__/lobbyStaging.test.ts
+  - src/game/__tests__/mapVoting.test.ts
+  - src/realtime/__tests__/events.test.ts
+  - src/realtime/__tests__/roomClient.test.ts
+  - src/realtime/__tests__/lobbyClient.test.ts
+-->
+
+---
+### Requirement: Roadmap Records Phase 6 Match Records Completion
+
+The roadmap SHALL record `add-match-records` as the completed Phase 6 change after it is implemented and archived. The recorded Phase 6 behavior MUST state that completed server-authoritative multiplayer room matches are persisted once per match, recent match records are readable from the browser, and Phase 7 deployment depends on the current `match-records` spec.
+
+#### Scenario: Phase 6 roadmap row becomes completed
+
+- **WHEN** `add-match-records` is completed and archived
+- **THEN** the Phase 6 roadmap row records status completed
+- **THEN** the Delivered column identifies local match record persistence, recent match record realtime reads, and browser recent results display
+- **THEN** the Phase 7 handoff references the current match records contract instead of archived Phase 6 artifacts
+
+#### Scenario: Phase 7 required specs include match records
+
+- **WHEN** `add-match-records` is completed and archived
+- **THEN** the Required Current Specs By Phase table lists `openspec/specs/match-records/spec.md` for Phase 7
+- **THEN** Phase 7 deployment work reads match-record persistence and recent-read behavior from that current spec
+- **THEN** Phase 7 does not infer match-record behavior only from `server:match-ended` room payloads
+
+#### Scenario: Phase 6 preserves deployment boundary
+
+- **WHEN** Phase 6 match records are completed
+- **THEN** Zeabur deployment is the next planned handoff for `deploy-zeabur` in Phase 7 at Phase 6 completion time
+- **THEN** Phase 6 does not require public URL binding, Zeabur service creation, database provisioning, persistent volume provisioning, or online multiplayer validation
+- **THEN** Phase 6 provides the storage path contract that Phase 7 can configure for deployment
+
+##### Example: Phase 6 to Phase 7 handoff
+
+| Order | Proposal Group | Status after Phase 7 archive | Handoff |
+| ----- | -------------- | ---------------------------- | ------- |
+| 5.5 | add-multiplayer-map-selection-new-maps | completed | four-map catalog and map-cycle map-vote |
+| 5.6 | add-map-package-loader | completed | package-backed map registry |
+| 6 | add-match-records | completed | persisted recent multiplayer match records |
+| 7 | deploy-zeabur | completed | deployed MVP baseline with persistent records |
+
+<!-- @trace
+source: add-match-records
+updated: 2026-06-13
+code:
+  - src/game/maps.ts
+  - src/RecentMatchRecordsPanel.tsx
+  - src/App.tsx
+  - server/lobby.ts
+  - server/matchRecords.ts
+  - server/realtime.ts
+  - src/game/types.ts
+  - src/realtime/lobbyClient.ts
+  - server/gameLoop.ts
+  - server/rooms.ts
+  - src/realtime/roomClient.ts
+  - src/realtime/events.ts
+  - server/events.ts
+  - src/styles.css
+tests:
+  - server/__tests__/lobbyStaging.test.ts
+  - server/__tests__/realtimeServer.test.ts
+  - server/__tests__/roomGameLoop.test.ts
+  - src/realtime/__tests__/roomClient.test.ts
+  - src/game/__tests__/matchFlow.test.ts
+  - server/__tests__/variablePlayerRoomsSpectators.test.ts
+  - src/realtime/__tests__/lobbyClient.test.ts
+  - server/__tests__/matchRecords.test.ts
+  - src/__tests__/recentMatchRecordsPanel.test.tsx
+  - src/realtime/__tests__/events.test.ts
+  - src/game/__tests__/mapVoting.test.ts
+-->
+
+---
+### Requirement: Roadmap Records Phase 5.6 Map Package Loader
+
+The roadmap SHALL record `add-map-package-loader` as a Phase 5.6 enhancement after the completed Phase 5.5 multiplayer map selection work and before planned Phase 6 match records. The recorded Phase 5.6 behavior MUST state that map definitions are loaded from validated static map packages, that the four existing maps are preserved as starter packages, and that later phases inherit the map package contract instead of the former hard-coded TypeScript catalog contract.
+
+#### Scenario: Roadmap inserts Phase 5.6 before match records
+
+- **WHEN** `add-map-package-loader` is completed and archived
+- **THEN** the roadmap table records Phase 5.6 after `add-multiplayer-map-selection-new-maps`
+- **THEN** the roadmap table keeps `add-match-records` after Phase 5.6
+- **THEN** the Phase 6 handoff identifies the validated map package catalog as a completed prerequisite
+
+#### Scenario: Required current specs include map package loader
+
+- **WHEN** `add-map-package-loader` is completed and archived
+- **THEN** the Required Current Specs By Phase table lists `openspec/specs/map-package-loader/spec.md` for Phase 6
+- **THEN** the Required Current Specs By Phase table lists `openspec/specs/map-package-loader/spec.md` for Phase 7
+- **THEN** later agents read map package behavior from the current spec instead of deriving it from archived artifacts
+
+#### Scenario: Roadmap records starter maps and extensibility boundary
+
+- **WHEN** later agents read the roadmap before Phase 6 or Phase 7
+- **THEN** the roadmap states that training-yard, crossfire, fortress-grid, and split-field are required starter map packages
+- **THEN** the roadmap states that valid additional static map packages can extend the map catalog without changing a hard-coded MapId union
+- **THEN** the roadmap states that user-uploaded maps, map marketplace behavior, and map editor behavior remain outside Phase 5.6
+
+##### Example: Phase 5.6 ordering
+
+| Order | Proposal Group | Status | Handoff |
+| ----- | -------------- | ------ | ------- |
+| 5.5 | add-multiplayer-map-selection-new-maps | completed | four starter maps, Create Room starting map selection, map-cycle map-vote |
+| 5.6 | add-map-package-loader | completed after archive | validated static map packages and shared map registry |
+| 6 | add-match-records | planned | persist ranked multiplayer results including package-backed endingMapId |
+
+<!-- @trace
+source: add-map-package-loader
+updated: 2026-06-13
+code:
+  - src/game/types.ts
+  - public/maps/catalog.json
+  - server/matchRecords.ts
+  - src/game/maps.ts
+  - src/RecentMatchRecordsPanel.tsx
+  - server/rooms.ts
+  - src/App.tsx
+  - public/maps/desert-base/map.json
+  - src/game/mapPackageSchema.ts
+  - public/maps/fortress-grid/map.json
+  - public/maps/split-field/map.json
+  - src/realtime/lobbyClient.ts
+  - src/realtime/events.ts
+  - src/realtime/roomClient.ts
+  - src/game/render.ts
+  - public/maps/crossfire/map.json
+  - public/maps/training-yard/map.json
+  - server/events.ts
+  - src/styles.css
+  - server/gameLoop.ts
+  - server/realtime.ts
+  - server/lobby.ts
+tests:
+  - src/game/__tests__/mapPackageSchema.test.ts
+  - src/game/__tests__/mapVoting.test.ts
+  - server/__tests__/variablePlayerRoomsSpectators.test.ts
+  - src/realtime/__tests__/events.test.ts
+  - server/__tests__/lobbyStaging.test.ts
+  - server/__tests__/realtimeServer.test.ts
+  - src/realtime/__tests__/roomClient.test.ts
+  - src/__tests__/recentMatchRecordsPanel.test.tsx
+  - src/realtime/__tests__/lobbyClient.test.ts
+  - src/game/__tests__/render.test.ts
+  - server/__tests__/roomGameLoop.test.ts
+  - server/__tests__/matchRecords.test.ts
+  - src/game/__tests__/matchFlow.test.ts
+-->
+
+---
+### Requirement: Roadmap Records Phase 7 Zeabur Deployment Completion
+
+The roadmap SHALL record `deploy-zeabur` as the completed Phase 7 deployment change after the Zeabur MVP deployment is implemented and validated. The recorded Phase 7 behavior MUST state that the public Zeabur service serves the built app, supports online lobby/staging/multiplayer gameplay, preserves recent match records through `MATCH_RECORDS_FILE` on persistent storage, exposes health and Socket.IO validation paths, and hands off to post-MVP enhancements from a deployed MVP baseline.
+
+#### Scenario: Phase 7 roadmap row becomes completed
+
+- **WHEN** `deploy-zeabur` is completed and archived
+- **THEN** the Phase 7 roadmap row records status completed
+- **THEN** the Delivered column identifies Zeabur deployment configuration, production build/start, persistent match-record storage, health checks, public Socket.IO validation, and browser multiplayer validation
+- **THEN** the Handoff To Next Phase column states that the MVP is online and ready for post-MVP enhancements
+
+#### Scenario: Roadmap records deployment current spec
+
+- **WHEN** `deploy-zeabur` is completed and archived
+- **THEN** the roadmap identifies `openspec/specs/deployment/spec.md` as the current deployment source of truth
+- **THEN** later deployment, scaling, domain, database, or operations proposals read the deployment spec before changing production behavior
+- **THEN** later agents do not infer deployment behavior only from archived `deploy-zeabur` artifacts
+
+#### Scenario: Roadmap timeline records online validation
+
+- **WHEN** `deploy-zeabur` is completed and archived
+- **THEN** the roadmap timeline records the deployment completion date
+- **THEN** the timeline entry identifies public Zeabur URL validation, health check validation, Socket.IO smoke validation, persistent match-record configuration, browser lobby/staging/gameplay validation, and disconnect cleanup validation
+
+#### Scenario: Roadmap records canonical URL cleanup handoff
+
+- **WHEN** `deploy-zeabur` is completed and archived
+- **THEN** the roadmap records `https://tankwar-persistent.zeabur.app` as the validated volume-backed play URL at archive time
+- **THEN** the roadmap records `https://tankwar.zeabur.app` as a legacy direct-deploy URL that does not represent the persistent-storage baseline
+- **THEN** the roadmap hands off a follow-up proposal to move the canonical `tankwar.zeabur.app` URL to the volume-backed service and remove or disable the legacy non-volume service
+
+#### Scenario: Roadmap records stale validation room cleanup handoff
+
+- **WHEN** `deploy-zeabur` is completed and archived
+- **THEN** the roadmap records that public deployment validation left a stale test room/player visible in the lobby (`Persistent Vertical 178134569453` / `Persist A`)
+- **THEN** the roadmap states that the stale room/player is validation residue, not an expected clean-lobby baseline
+- **THEN** the roadmap hands off a follow-up proposal to clean current deployment residue and harden host leave, browser close, disconnect, return-to-lobby, and stale room cleanup behavior
+
+---
+### Requirement: Roadmap Records Production URL And Stale Lobby Cleanup Completion
+
+The roadmap SHALL record `fix-production-url-and-stale-lobby-cleanup` after apply and archive. The recorded behavior MUST state that `https://tankwar.zeabur.app` is the canonical player-facing URL for the volume-backed service, that the legacy direct-deploy service no longer owns that public URL, that stale production lobby residue was cleaned, and that production validation covered smoke, browser lobby, staging, gameplay, match completion, Recent Results, Lobby return, and stale room/player absence.
+
+#### Scenario: Roadmap records canonical URL fix
+
+- **WHEN** `fix-production-url-and-stale-lobby-cleanup` is applied
+- **THEN** the roadmap records `https://tankwar.zeabur.app` as the canonical player-facing URL
+- **THEN** the roadmap records `https://tankwar-persistent.zeabur.app` as a service alias for the same volume-backed service
+- **THEN** the roadmap no longer describes `https://tankwar-persistent.zeabur.app` as the only correct play URL
+
+#### Scenario: Roadmap records legacy service handling
+
+- **WHEN** `fix-production-url-and-stale-lobby-cleanup` is applied
+- **THEN** the roadmap records that `tankwar.zeabur.app` was removed from legacy service `tankwar` (`6a2d20002871baed5fc636bf`)
+- **THEN** the roadmap states that the legacy non-volume service no longer provides the player-facing persistent baseline
+
+#### Scenario: Roadmap records stale residue cleanup
+
+- **WHEN** production validation completes on the canonical URL
+- **THEN** the roadmap records that the public lobby no longer shows stale room `Persistent Vertical 178134569453`
+- **THEN** the roadmap records that the public lobby no longer shows stale player `Persist A`
+- **THEN** the roadmap records validation evidence from room `room-5`, `Codex Canonical A wins`, the canonical smoke command, Recent Results, and browser lobby checks
+
+#### Scenario: Post-MVP boundaries remain explicit
+
+- **WHEN** Phase 7 is recorded as completed
+- **THEN** the roadmap states that authentication, custom domain automation, database-backed records, Redis or Socket.IO adapter scaling, multi-instance room state, and map marketplace behavior remain post-MVP work
+- **THEN** Phase 7 completion does not require those post-MVP capabilities
+
+<!-- @trace
+source: deploy-zeabur
+updated: 2026-06-13
+code:
+  - vite.server.config.d.ts
+  - src/App.tsx
+  - src/realtime/lobbyClient.ts
+  - zbpack.json
+  - tsconfig.node.json
+  - src/styles.css
+  - server/realtime.ts
+  - dist-server/index.js
+  - dist-server/maps/training-yard/map.json
+  - public/maps/desert-base/map.json
+  - scripts/zeabur-smoke.mjs
+  - src/game/maps.ts
+  - dist-server/maps/desert-base/map.json
+  - src/game/mapPackageSchema.ts
+  - src/game/render.ts
+  - CLAUDE.md
+  - dist-server/maps/crossfire/map.json
+  - public/maps/training-yard/map.json
+  - server/matchRecords.ts
+  - package.json
+  - src/game/types.ts
+  - src/RecentMatchRecordsPanel.tsx
+  - vite.server.config.js
+  - server/lobby.ts
+  - public/maps/crossfire/map.json
+  - public/maps/split-field/map.json
+  - vite.server.config.ts
+  - src/realtime/events.ts
+  - dist-server/maps/fortress-grid/map.json
+  - zeabur-persistent.template.yaml
+  - public/maps/fortress-grid/map.json
+  - dist-server/maps/split-field/map.json
+  - server/gameLoop.ts
+  - server/rooms.ts
+  - src/realtime/roomClient.ts
+  - dist-server/maps/catalog.json
+  - docs/deployment/zeabur.md
+  - public/maps/catalog.json
+  - server/events.ts
+tests:
+  - server/__tests__/roomGameLoop.test.ts
+  - src/realtime/__tests__/roomClient.test.ts
+  - src/__tests__/recentMatchRecordsPanel.test.tsx
+  - server/__tests__/lobbyStaging.test.ts
+  - src/game/__tests__/mapVoting.test.ts
+  - src/game/__tests__/matchFlow.test.ts
+  - src/realtime/__tests__/events.test.ts
+  - server/__tests__/variablePlayerRoomsSpectators.test.ts
+  - server/__tests__/matchRecords.test.ts
+  - src/game/__tests__/render.test.ts
+  - src/game/__tests__/mapPackageSchema.test.ts
+  - src/realtime/__tests__/lobbyClient.test.ts
+  - server/__tests__/realtimeServer.test.ts
+-->
+
+<!-- @trace
+source: fix-production-url-and-stale-lobby-cleanup
+updated: 2026-06-13
+code:
+  - dist-server/maps/split-field/map.json
+  - public/maps/split-field/map.json
+  - src/styles.css
+  - public/maps/fortress-grid/map.json
+  - src/App.tsx
+  - zbpack.json
+  - src/game/mapPackageSchema.ts
+  - dist-server/maps/desert-base/map.json
+  - public/maps/catalog.json
+  - public/maps/desert-base/map.json
+  - tsconfig.node.json
+  - dist-server/maps/crossfire/map.json
+  - dist-server/index.js
+  - src/realtime/roomClient.ts
+  - public/maps/training-yard/map.json
+  - src/realtime/lobbyClient.ts
+  - zeabur-persistent.template.yaml
+  - scripts/zeabur-smoke.mjs
+  - server/events.ts
+  - package.json
+  - vite.server.config.ts
+  - AGENTS.md
+  - src/realtime/events.ts
+  - server/realtime.ts
+  - dist-server/maps/fortress-grid/map.json
+  - server/lobby.ts
+  - vite.server.config.js
+  - dist-server/maps/training-yard/map.json
+  - public/maps/crossfire/map.json
+  - src/game/maps.ts
+  - src/game/types.ts
+  - server/rooms.ts
+  - dist-server/maps/catalog.json
+  - vite.server.config.d.ts
+  - docs/deployment/zeabur.md
+  - CLAUDE.md
+  - server/gameLoop.ts
+  - src/RecentMatchRecordsPanel.tsx
+  - src/game/render.ts
+  - server/matchRecords.ts
+tests:
+  - src/__tests__/recentMatchRecordsPanel.test.tsx
+  - server/__tests__/roomGameLoop.test.ts
+  - src/game/__tests__/mapPackageSchema.test.ts
+  - server/__tests__/variablePlayerRoomsSpectators.test.ts
+  - src/realtime/__tests__/roomClient.test.ts
+  - src/game/__tests__/mapVoting.test.ts
+  - src/realtime/__tests__/lobbyClient.test.ts
+  - server/__tests__/lobbyStaging.test.ts
+  - src/game/__tests__/matchFlow.test.ts
+  - src/game/__tests__/render.test.ts
+  - server/__tests__/realtimeServer.test.ts
+  - server/__tests__/matchRecords.test.ts
+  - src/realtime/__tests__/events.test.ts
+-->

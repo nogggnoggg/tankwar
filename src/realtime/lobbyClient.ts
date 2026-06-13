@@ -10,6 +10,7 @@ import {
   type ServerLobbyErrorPayload,
   type ServerLobbyStatePayload,
   type ServerMatchEndedPayload,
+  type ServerMatchRecordsStatePayload,
   type ServerRoomClosedPayload,
   type ServerRoomErrorPayload,
   type ServerRoomKickedPayload,
@@ -35,6 +36,7 @@ export interface LobbyClientState {
   lastKicked: ServerRoomKickedPayload | null;
   lobbyState: ServerLobbyStatePayload | null;
   matchEnded: ServerMatchEndedPayload | null;
+  matchRecordsState: ServerMatchRecordsStatePayload | null;
   playerId: PlayerId | null;
   reservedPlayerId: PlayerId | null;
   role: RoomRole | null;
@@ -52,11 +54,16 @@ export interface LobbyClientOptions {
 export interface LobbyClient {
   agreeNewSession: () => void;
   connect: () => void;
-  createRoom: (roomName: string, capacity: LobbyRoomCapacity) => void;
+  createRoom: (
+    roomName: string,
+    capacity: LobbyRoomCapacity,
+    setupOverride?: ClientSetupSnapshot,
+  ) => void;
   disconnect: () => void;
   joinRoom: (roomId: string) => void;
   kickPlayer: (targetClientId: string) => void;
   leaveRoom: () => void;
+  requestMatchRecords: (limit?: number) => void;
   requestNewSession: () => void;
   sendMapVote: (mapId: MapId) => void;
   sendChat: (message: string) => void;
@@ -75,6 +82,7 @@ export const INITIAL_LOBBY_CLIENT_STATE: LobbyClientState = {
   lastKicked: null,
   lobbyState: null,
   matchEnded: null,
+  matchRecordsState: null,
   playerId: null,
   reservedPlayerId: null,
   role: null,
@@ -102,6 +110,16 @@ export function createLobbyClient(options: LobbyClientOptions): LobbyClient {
     options.onStateChange(state);
   };
 
+  const clearRoomMembership = (): Partial<LobbyClientState> => ({
+    matchEnded: null,
+    playerId: null,
+    reservedPlayerId: null,
+    role: null,
+    roomId: null,
+    roomState: null,
+    stagingState: null,
+  });
+
   const emitIfConnected = (eventName: keyof ClientToServerEvents, payload: unknown) => {
     if (!socket.connected) {
       return;
@@ -110,12 +128,17 @@ export function createLobbyClient(options: LobbyClientOptions): LobbyClient {
     socket.emit(eventName, payload as never);
   };
 
+  const requestMatchRecords = (limit = 10) => {
+    emitIfConnected(REALTIME_EVENTS.CLIENT_MATCH_RECORDS_REQUEST, { limit });
+  };
+
   socket.on("connect", () => {
     updateState({
       clientId: socket.id ?? null,
       errorMessage: null,
       status: "connected",
     });
+    requestMatchRecords();
   });
 
   socket.on("connect_error", (error) => {
@@ -129,6 +152,7 @@ export function createLobbyClient(options: LobbyClientOptions): LobbyClient {
   socket.on("disconnect", () => {
     updateState({
       clientId: null,
+      ...clearRoomMembership(),
       status: "disconnected",
     });
   });
@@ -153,13 +177,7 @@ export function createLobbyClient(options: LobbyClientOptions): LobbyClient {
         ? {
             lastClosed: null,
             lastKicked: null,
-            matchEnded: null,
-            playerId: null,
-            reservedPlayerId: null,
-            role: null,
-            roomId: null,
-            roomState: null,
-            stagingState: null,
+            ...clearRoomMembership(),
           }
         : {}),
       status: lostRoomMembership || !state.stagingState ? "connected" : state.status,
@@ -169,6 +187,12 @@ export function createLobbyClient(options: LobbyClientOptions): LobbyClient {
   socket.on(REALTIME_EVENTS.SERVER_LOBBY_CHAT_MESSAGE, (payload) => {
     updateState({
       lastChatMessage: payload,
+    });
+  });
+
+  socket.on(REALTIME_EVENTS.SERVER_MATCH_RECORDS_STATE, (payload) => {
+    updateState({
+      matchRecordsState: payload,
     });
   });
 
@@ -284,11 +308,11 @@ export function createLobbyClient(options: LobbyClientOptions): LobbyClient {
         socket.connect();
       }
     },
-    createRoom: (roomName, capacity) => {
+    createRoom: (roomName, capacity, setupOverride) => {
       emitIfConnected(REALTIME_EVENTS.CLIENT_CREATE_ROOM, {
         roomName,
         capacity,
-        setup: options.getSetupSnapshot(),
+        setup: setupOverride ?? options.getSetupSnapshot(),
       });
     },
     disconnect: () => {
@@ -323,10 +347,18 @@ export function createLobbyClient(options: LobbyClientOptions): LobbyClient {
         return;
       }
 
+      const leavingRoomId = state.roomId;
       emitIfConnected(REALTIME_EVENTS.CLIENT_LEAVE_ROOM, {
-        roomId: state.roomId,
+        roomId: leavingRoomId,
+      });
+      updateState({
+        lastClosed: null,
+        lastKicked: null,
+        ...clearRoomMembership(),
+        status: socket.connected ? "connected" : "disconnected",
       });
     },
+    requestMatchRecords,
     requestNewSession: () => {
       if (!canSendPlayerRoomCommand(socket.connected, state)) {
         return;

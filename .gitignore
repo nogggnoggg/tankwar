@@ -1,8 +1,15 @@
 # Dependencies and build output
 node_modules/
 dist/
+dist-server/
 coverage/
 *.tsbuildinfo
+
+# Environment and local runtime data
+.env
+.env.*
+!.env.example
+.data/
 
 # Local runtime and verification artifacts
 *.log
@@ -13,10 +20,19 @@ browser-smoke-*.json
 .verification-*.png
 vite.config.js
 vite.config.d.ts
+vite.server.config.js
+vite.server.config.d.ts
 
 # Local browser profiles and temporary directories
+.tmp/
 .tmp-*/
+.tmp-chrome-*/
+.tmp-edge-*/
 
 # Spectra local state and generated search indexes
 .spectra/
 openspec/.vector-search.db*
+
+# OS/editor files
+.DS_Store
+Thumbs.db

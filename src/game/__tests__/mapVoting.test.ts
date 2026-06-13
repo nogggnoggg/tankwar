@@ -1,27 +1,33 @@
 import { describe, expect, it } from "vitest";
+import { PLAYER_IDS } from "../constants";
 import { createMapVoteState, resolveMapVote, submitMapVote } from "../mapVoting";
-import { DEFAULT_MAP_ID, LOCAL_MAPS, getMapById } from "../maps";
+import { STARTER_MAP_IDS } from "../mapPackageSchema";
+import { DEFAULT_MAP_ID, LOCAL_MAPS, LOCAL_MAP_IDS, getMapById } from "../maps";
 
 describe("local map catalog", () => {
-  it("contains serializable training-yard and crossfire map definitions", () => {
-    expect(LOCAL_MAPS.map((map) => map.mapId)).toEqual(["training-yard", "crossfire"]);
+  it("contains serializable playable map package definitions with six-player spawns", () => {
+    expect(LOCAL_MAP_IDS.slice(0, STARTER_MAP_IDS.length)).toEqual(STARTER_MAP_IDS);
+    expect(LOCAL_MAP_IDS).toContain("desert-base");
+    expect(LOCAL_MAPS.map((map) => map.mapId)).toEqual(LOCAL_MAP_IDS);
 
-    const trainingYard = getMapById("training-yard");
-    const crossfire = getMapById("crossfire");
+    for (const mapId of LOCAL_MAP_IDS) {
+      const map = getMapById(mapId);
 
-    expect(DEFAULT_MAP_ID).toBe("training-yard");
-    expect(trainingYard.obstacles).not.toEqual(crossfire.obstacles);
-    expect(JSON.parse(JSON.stringify(trainingYard))).toEqual(trainingYard);
-    expect(JSON.parse(JSON.stringify(crossfire))).toEqual(crossfire);
+      expect(DEFAULT_MAP_ID).toBe("training-yard");
+      expect(map.name.trim()).not.toBe("");
+      expect(["easy", "normal", "hard"]).toContain(map.difficulty);
+      expect(Object.keys(map.spawns)).toEqual(PLAYER_IDS);
+      expect(JSON.parse(JSON.stringify(map))).toEqual(map);
+    }
   });
 });
 
 describe("resolveMapVote", () => {
-  const mapIds = ["training-yard", "crossfire"] as const;
+  const mapIds = ["training-yard", "crossfire", "fortress-grid", "split-field"] as const;
 
   it("stays pending until all required voters submit valid votes", () => {
     const voteState = submitMapVote(createMapVoteState([...mapIds], ["p1", "p2"]), "p1", "training-yard");
-    const result = resolveMapVote(voteState, () => "crossfire");
+    const result = resolveMapVote(voteState, () => "split-field");
 
     expect(result).toEqual({
       status: "pending",
@@ -65,7 +71,7 @@ describe("resolveMapVote", () => {
 
     const result = resolveMapVote(voteState, () => {
       tieBreakerCalls += 1;
-      return "crossfire";
+      return "split-field";
     });
 
     expect(result).toEqual({

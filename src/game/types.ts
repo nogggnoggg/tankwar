@@ -1,7 +1,7 @@
 export type LocalPlayerId = "p1" | "p2";
 export type PlayerId = LocalPlayerId | "p3" | "p4" | "p5" | "p6";
 export type PlayerStateMap<T> = Partial<Record<PlayerId, T>> & Record<LocalPlayerId, T>;
-export type MapId = "training-yard" | "crossfire";
+export type MapId = string;
 export type MapDifficulty = "easy" | "normal" | "hard";
 
 export interface Vector2 {
@@ -51,6 +51,10 @@ export interface MapDefinition {
   arena: ArenaState;
   spawns: Record<PlayerId, Pick<TankState, "position" | "rotation">>;
   obstacles: ObstacleState[];
+  assets?: {
+    background?: string;
+    preview?: string;
+  };
 }
 
 export interface MatchConfig {

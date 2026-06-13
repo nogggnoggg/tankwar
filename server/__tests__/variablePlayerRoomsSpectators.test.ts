@@ -4,8 +4,10 @@ import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { io as connect, type Socket } from "socket.io-client";
 import { createRealtimeServer, type RealtimeServerHandle } from "../realtime";
+import { FileMatchRecordRepository } from "../matchRecords";
 import { getPlayerIdsForCapacity } from "../../src/game/constants";
 import { enterMapVote, startConfiguredMatch } from "../../src/game/match";
+import { LOCAL_MAP_IDS } from "../../src/game/maps";
 import {
   REALTIME_EVENTS,
   createClientSetupSnapshot,
@@ -557,14 +559,14 @@ describe("variable-player rooms and spectators", () => {
   it("excludes unpromoted pending players from match-ended results", async () => {
     const { sockets, server } = await createSocketServer(5);
     const [host, second, carol, dana, eve] = sockets;
-    const roomId = await createPartialGameplayRoom([host, second], 4);
+    const roomId = await createPartialGameplayRoom([host, second], 4, "split-field");
     await joinLateClientAsPending(carol, roomId, "p3");
     await joinLateClientAsPending(dana, roomId, "p4");
     await joinLateClientAsSpectator(eve, roomId);
 
     server.rooms.setRoomGameStateForTest(
       roomId,
-      createFinalHitState("p1", { p1: 1, p2: 0 }, 3),
+      createFinalHitState("p1", { p1: 1, p2: 0 }, 3, "split-field"),
     );
 
     const pendingEndedPromise = waitForEvent<ServerMatchEndedPayload>(
@@ -595,7 +597,7 @@ describe("variable-player rooms and spectators", () => {
         expect.objectContaining({ playerId: "p2", clientId: second.id, score: 0, placement: 2 }),
       ],
       roundsPerMap: 3,
-      endingMapId: "training-yard",
+      endingMapId: "split-field",
       mapCycle: 1,
     });
     expect(pendingEnded.participants.map((participant) => participant.playerId)).toEqual(["p1", "p2"]);
@@ -671,6 +673,252 @@ describe("variable-player rooms and spectators", () => {
     expect(spectatorRemoved.spectators).toEqual([]);
   });
 
+  it("continues a playing room when an active player disconnects and at least two active players remain", async () => {
+    const { sockets, server } = await createSocketServer(3);
+    const [host, second, third] = sockets;
+    const roomId = await createPartialGameplayRoom([host, second, third], 4);
+    const secondId = second.id;
+
+    const continuedPromise = waitForRoomState(
+      host,
+      (payload) =>
+        payload.roomId === roomId &&
+        payload.players.every((player) => player.clientId !== secondId),
+    );
+    second.disconnect();
+    const continued = await continuedPromise;
+
+    expect(continued.roomStatus).toBe("playing");
+    expect(continued.players.map((player) => player.playerId)).toEqual(["p1", "p3"]);
+    expect(continued.players.map((player) => player.clientId)).toEqual([host.id, third.id]);
+    expect(continued.gameState?.playerIds).toEqual(["p1", "p3"]);
+    expect(continued.gameState?.tanks).not.toHaveProperty("p2");
+    expect(continued.newSessionRequest).toBeNull();
+
+    server.rooms.tickRoom(roomId, 16);
+    expect(server.rooms.getRoomStateForTest(roomId)?.roomStatus).toBe("playing");
+  });
+
+  it("abandons a playing room when an active player disconnect leaves fewer than two active players", async () => {
+    const { sockets, server } = await createSocketServer(2);
+    const [host, second] = sockets;
+    const roomId = await createPartialGameplayRoom([host, second], 4);
+    const hostId = host.id;
+
+    const abandonedPromise = waitForRoomState(
+      second,
+      (payload) => payload.roomId === roomId && payload.players.every((player) => player.clientId !== hostId),
+    );
+    host.disconnect();
+    const abandoned = await abandonedPromise;
+
+    expect(abandoned.roomStatus).toBe("abandoned");
+    expect(abandoned.players).toEqual([
+      expect.objectContaining({ playerId: "p2", clientId: second.id, connected: true }),
+    ]);
+    expect(abandoned.gameState?.playerIds).toEqual(["p2"]);
+    expect(server.rooms.getRoomStateForTest(roomId)?.roomStatus).toBe("abandoned");
+  });
+
+  it("handles duplicate active leave and disconnect cleanup without removing remaining players", async () => {
+    const { sockets, server } = await createSocketServer(3);
+    const [host, second, third] = sockets;
+    const roomId = await createPartialGameplayRoom([host, second, third], 4);
+    const secondId = second.id;
+
+    const continuedPromise = waitForRoomState(
+      host,
+      (payload) =>
+        payload.roomId === roomId &&
+        payload.players.every((player) => player.clientId !== secondId),
+    );
+    second.emit(REALTIME_EVENTS.CLIENT_LEAVE_ROOM, { roomId });
+    await continuedPromise;
+    second.disconnect();
+    await nextSocketTurn();
+
+    const state = server.rooms.getRoomStateForTest(roomId);
+    expect(state?.roomStatus).toBe("playing");
+    expect(state?.players.map((player) => player.playerId)).toEqual(["p1", "p3"]);
+    expect(state?.players.map((player) => player.clientId)).toEqual([host.id, third.id]);
+  });
+
+  it("recalculates round ready requirements after an active player leaves", async () => {
+    const { sockets, server } = await createSocketServer(3);
+    const [host, second, third] = sockets;
+    const roomId = await createPartialGameplayRoom([host, second, third], 4);
+    const roundOver = startConfiguredMatch(3, "training-yard", ["p1", "p2", "p3"]);
+    roundOver.status = "round-over";
+    roundOver.round = 1;
+    roundOver.roundWinnerId = "p1";
+    roundOver.scores.p1 = 1;
+    server.rooms.setRoomGameStateForTest(roomId, roundOver);
+
+    second.emit(REALTIME_EVENTS.CLIENT_LEAVE_ROOM, { roomId });
+    await waitForRoomState(
+      host,
+      (payload) =>
+        payload.roomId === roomId &&
+        payload.roomStatus === "round-over" &&
+        payload.players.every((player) => player.clientId !== second.id),
+    );
+
+    const oneReadyPromise = waitForRoomState(
+      host,
+      (payload) =>
+        payload.roomId === roomId &&
+        payload.roomStatus === "round-over" &&
+        payload.readyPlayerIds.includes("p1"),
+    );
+    host.emit(REALTIME_EVENTS.CLIENT_ROOM_READY, { roomId });
+    const oneReady = await oneReadyPromise;
+    expect(oneReady.readyPlayerIds).toEqual(["p1"]);
+
+    const nextRoundPromise = waitForRoomState(
+      host,
+      (payload) =>
+        payload.roomId === roomId &&
+        payload.roomStatus === "playing" &&
+        payload.gameState?.round === 2,
+    );
+    third.emit(REALTIME_EVENTS.CLIENT_ROOM_READY, { roomId });
+    const nextRound = await nextRoundPromise;
+    expect(nextRound.players.map((player) => player.playerId)).toEqual(["p1", "p3"]);
+    expect(nextRound.gameState?.playerIds).toEqual(["p1", "p3"]);
+  });
+
+  it("recalculates map vote requirements after an active player leaves", async () => {
+    const { sockets, server } = await createSocketServer(3);
+    const [host, second, third] = sockets;
+    const roomId = await createPartialGameplayRoom([host, second, third], 4);
+    const tiedFinalRound = startConfiguredMatch(3, "training-yard", ["p1", "p2", "p3"]);
+    tiedFinalRound.status = "round-over";
+    tiedFinalRound.round = 3;
+    tiedFinalRound.roundWinnerId = "p1";
+    tiedFinalRound.scores = { p1: 1, p2: 1, p3: 0 };
+    server.rooms.setRoomGameStateForTest(roomId, enterMapVote(tiedFinalRound));
+
+    second.emit(REALTIME_EVENTS.CLIENT_LEAVE_ROOM, { roomId });
+    const afterLeave = await waitForRoomState(
+      host,
+      (payload) =>
+        payload.roomId === roomId &&
+        payload.roomStatus === "map-vote" &&
+        payload.players.every((player) => player.clientId !== second.id),
+    );
+    expect(afterLeave.gameState?.mapVote?.requiredVoterIds).toEqual(["p1", "p3"]);
+
+    const firstVotePromise = waitForRoomState(
+      host,
+      (payload) =>
+        payload.roomId === roomId &&
+        payload.roomStatus === "map-vote" &&
+        payload.gameState?.mapVote?.votes.p1 === "crossfire",
+    );
+    host.emit(REALTIME_EVENTS.CLIENT_MAP_VOTE, { roomId, mapId: "crossfire" });
+    expect((await firstVotePromise).gameState?.mapVote?.requiredVoterIds).toEqual(["p1", "p3"]);
+
+    const nextCyclePromise = waitForRoomState(
+      host,
+      (payload) =>
+        payload.roomId === roomId &&
+        payload.roomStatus === "playing" &&
+        payload.gameState?.mapCycle === 2,
+    );
+    third.emit(REALTIME_EVENTS.CLIENT_MAP_VOTE, { roomId, mapId: "crossfire" });
+    const nextCycle = await nextCyclePromise;
+    expect(nextCycle.gameState?.playerIds).toEqual(["p1", "p3"]);
+  });
+
+  it("excludes departed active players from later match-ended results", async () => {
+    const { sockets, server } = await createSocketServer(3);
+    const [host, second, third] = sockets;
+    const roomId = await createPartialGameplayRoom([host, second, third], 4);
+    second.emit(REALTIME_EVENTS.CLIENT_LEAVE_ROOM, { roomId });
+    await waitForRoomState(
+      host,
+      (payload) =>
+        payload.roomId === roomId &&
+        payload.roomStatus === "playing" &&
+        payload.players.every((player) => player.clientId !== second.id),
+    );
+
+    const finalRound = startConfiguredMatch(3, "training-yard", ["p1", "p3"]);
+    finalRound.round = 3;
+    finalRound.scores.p1 = 1;
+    finalRound.scores.p3 = 0;
+    delete (finalRound.scores as Partial<Record<PlayerId, number>>).p2;
+    finalRound.projectiles = [
+      {
+        projectileId: "p1-final",
+        ownerId: "p1",
+        position: { ...finalRound.tanks.p3!.position },
+        velocity: { x: 0, y: 0 },
+        active: true,
+      },
+    ];
+    server.rooms.setRoomGameStateForTest(roomId, finalRound);
+
+    const endedPromise = waitForEvent<ServerMatchEndedPayload>(
+      third,
+      REALTIME_EVENTS.SERVER_MATCH_ENDED,
+    );
+    server.rooms.tickRoom(roomId, 16);
+    const ended = await endedPromise;
+
+    expect(ended.participants.map((participant) => participant.playerId)).toEqual(["p1", "p3"]);
+    expect(ended.finalScores).toEqual({ p1: 2, p3: 0 });
+    expect(ended.finalScores).not.toHaveProperty("p2");
+    expect(ended.participants.every((participant) => participant.clientId !== second.id)).toBe(true);
+  });
+
+  it("removes pending and spectator records on explicit leave without changing active gameplay", async () => {
+    const { sockets, server } = await createSocketServer(5);
+    const [host, second, carol, dana, eve] = sockets;
+    const roomId = await createPartialGameplayRoom([host, second], 4);
+    await joinLateClientAsPending(carol, roomId, "p3");
+    await joinLateClientAsPending(dana, roomId, "p4");
+    await joinLateClientAsSpectator(eve, roomId);
+    const beforeLeave = server.rooms.getRoomStateForTest(roomId)!;
+
+    const pendingRemovedPromise = waitForRoomState(
+      host,
+      (payload) =>
+        payload.roomId === roomId &&
+        payload.pendingPlayers.every((pendingPlayer) => pendingPlayer.clientId !== carol.id),
+    );
+    carol.emit(REALTIME_EVENTS.CLIENT_LEAVE_ROOM, { roomId });
+    const pendingRemoved = await pendingRemovedPromise;
+
+    expect(pendingRemoved.roomStatus).toBe("playing");
+    expect(pendingRemoved.players).toEqual(beforeLeave.players);
+    expect(pendingRemoved.pendingPlayers).toEqual([
+      expect.objectContaining({ clientId: dana.id, reservedPlayerId: "p4" }),
+    ]);
+    expect(pendingRemoved.spectators).toEqual(beforeLeave.spectators);
+    expect(pendingRemoved.gameState).toEqual(beforeLeave.gameState);
+    expect(pendingRemoved.readyPlayerIds).toEqual(beforeLeave.readyPlayerIds);
+
+    const spectatorRemovedPromise = waitForRoomState(
+      host,
+      (payload) =>
+        payload.roomId === roomId &&
+        payload.spectators.every((spectator) => spectator.clientId !== eve.id),
+    );
+    eve.emit(REALTIME_EVENTS.CLIENT_LEAVE_ROOM, { roomId });
+    const spectatorRemoved = await spectatorRemovedPromise;
+
+    expect(spectatorRemoved.roomStatus).toBe("playing");
+    expect(spectatorRemoved.players).toEqual(beforeLeave.players);
+    expect(spectatorRemoved.pendingPlayers).toEqual([
+      expect.objectContaining({ clientId: dana.id, reservedPlayerId: "p4" }),
+    ]);
+    expect(spectatorRemoved.spectators).toEqual([]);
+    expect(spectatorRemoved.gameState).toEqual(beforeLeave.gameState);
+    expect(spectatorRemoved.readyPlayerIds).toEqual(beforeLeave.readyPlayerIds);
+    expect(server.rooms.getRoomStateForTest(roomId)?.roomStatus).toBe("playing");
+  });
+
   it("lists playing rooms as spectatable and assigns late joiners to spectator role", async () => {
     const { clients: roomClients, lateClient, server } = await createSpectatorServer(5);
     const [host, second, third, fourth] = roomClients;
@@ -733,10 +981,26 @@ describe("variable-player rooms and spectators", () => {
     ]);
   });
 
+  it.each([4, 5, 6] as const)(
+    "starts capacity-%i gameplay on an additional package map",
+    async (capacity) => {
+      const { sockets, server } = await createSocketServer(capacity);
+      const roomId = await createGameplayRoom(sockets, capacity, "desert-base");
+      const state = server.rooms.getRoomStateForTest(roomId)?.gameState;
+      const expectedPlayerIds = getPlayerIdsForCapacity(capacity);
+
+      expect(state?.currentMapId).toBe("desert-base");
+      expect(state?.availableMapIds).toEqual(LOCAL_MAP_IDS);
+      expect(state?.playerIds).toEqual(expectedPlayerIds);
+      expect(Object.keys(state?.tanks ?? {})).toEqual(expectedPlayerIds);
+      expect(Object.keys(state?.scores ?? {})).toEqual(expectedPlayerIds);
+    },
+  );
+
   it("starts capacity-six gameplay and emits ranked match results", async () => {
     const { sockets, server } = await createSocketServer(6);
-    const roomId = await createGameplayRoom(sockets, 6);
-    const state = startConfiguredMatch(3, "training-yard", getPlayerIdsForCapacity(6));
+    const roomId = await createGameplayRoom(sockets, 6, "desert-base");
+    const state = startConfiguredMatch(3, "desert-base", getPlayerIdsForCapacity(6));
     state.round = 3;
     state.scores = {
       p1: 2,
@@ -795,6 +1059,7 @@ describe("variable-player rooms and spectators", () => {
         expect.objectContaining({ playerId: "p6", score: 0, placement: 5 }),
       ],
     });
+    expect(ended.endingMapId).toBe("desert-base");
   });
 });
 
@@ -809,10 +1074,14 @@ async function createSpectatorServer(clientCount: number) {
 
 async function createSocketServer(clientCount: number) {
   const distDir = await createDistFixture("<main>TankWar spectator smoke</main>");
+  const matchRecords = new FileMatchRecordRepository({
+    filePath: path.join(await createTempDir(), "match-records.json"),
+  });
   const server = trackServer(
     createRealtimeServer({
       autoStartRoomLoop: false,
       distDir,
+      matchRecords,
     }),
   );
   const { url } = await server.listen({ port: 0 });
@@ -882,9 +1151,13 @@ async function joinLateClientAsSpectator(
   return statePromise;
 }
 
-async function createPartialGameplayRoom(clients: TestClient[], capacity: 4 | 5 | 6): Promise<string> {
+async function createPartialGameplayRoom(
+  clients: TestClient[],
+  capacity: 4 | 5 | 6,
+  selectedStartingMapId = "training-yard",
+): Promise<string> {
   const [host] = clients;
-  const setup = createClientSetupSnapshot(3, "training-yard", ["training-yard", "crossfire"]);
+  const setup = createClientSetupSnapshot(3, selectedStartingMapId, LOCAL_MAP_IDS);
   const stagingPromise = waitForEvent<ServerRoomStagingStatePayload>(
     host,
     REALTIME_EVENTS.SERVER_ROOM_STAGING_STATE,
@@ -916,9 +1189,13 @@ async function createPartialGameplayRoom(clients: TestClient[], capacity: 4 | 5 
   return roomId;
 }
 
-async function createGameplayRoom(clients: TestClient[], capacity: 4 | 5 | 6): Promise<string> {
+async function createGameplayRoom(
+  clients: TestClient[],
+  capacity: 4 | 5 | 6,
+  selectedStartingMapId = "training-yard",
+): Promise<string> {
   const [host] = clients;
-  const setup = createClientSetupSnapshot(3, "training-yard", ["training-yard", "crossfire"]);
+  const setup = createClientSetupSnapshot(3, selectedStartingMapId, LOCAL_MAP_IDS);
   const stagingPromise = waitForEvent<ServerRoomStagingStatePayload>(
     host,
     REALTIME_EVENTS.SERVER_ROOM_STAGING_STATE,
@@ -930,10 +1207,13 @@ async function createGameplayRoom(clients: TestClient[], capacity: 4 | 5 | 6): P
   });
   const roomId = (await stagingPromise).roomId;
 
-  for (const client of clients.slice(1)) {
+  for (const [index, client] of clients.slice(1).entries()) {
     client.emit(REALTIME_EVENTS.CLIENT_JOIN_LOBBY_ROOM, { roomId });
+    await waitForStagingState(
+      host,
+      (payload) => payload.roomId === roomId && payload.participants.length === index + 2,
+    );
   }
-  await waitForStagingState(host, (payload) => payload.roomId === roomId && payload.participants.length === capacity);
 
   const playingPromise = waitForRoomState(
     host,
@@ -951,8 +1231,9 @@ function createFinalHitState(
   shooterId: PlayerId,
   scores: Partial<Record<PlayerId, number>>,
   round: number,
+  mapId = "training-yard",
 ): ReturnType<typeof startConfiguredMatch> {
-  const state = startConfiguredMatch(3, "training-yard", ["p1", "p2"]);
+  const state = startConfiguredMatch(3, mapId, ["p1", "p2"]);
   const targetId = shooterId === "p1" ? "p2" : "p1";
   state.round = round;
   state.scores = { ...state.scores, ...scores };
@@ -1033,4 +1314,8 @@ function waitForStagingState(
       }
     });
   });
+}
+
+function nextSocketTurn(): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, 0));
 }

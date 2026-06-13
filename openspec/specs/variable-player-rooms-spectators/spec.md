@@ -129,7 +129,7 @@ During a multiplayer playing round, a projectile hit SHALL eliminate the target 
 ---
 ### Requirement: Multi-Player Round Flow And Match Result
 
-A multiplayer round SHALL end when one active tank remains or no active tanks remain. A non-final round in the current map cycle SHALL wait for every assigned player slot to ready before the next same-map round starts. A completed map cycle SHALL end the match only when final scores have a unique leader. If the highest score is tied, the room MUST enter map voting and use assigned player slots as required voters. The match-ended payload MUST contain a ranked multi-player result shape.
+A multiplayer round SHALL end when one active tank remains or no active tanks remain. A non-final round in the current map cycle SHALL wait for every current active player slot to ready before the next same-map round starts. A completed map cycle SHALL end the match only when final scores for the current active roster have a unique leader. If the highest score is tied, the room MUST enter map voting and use current active player slots as required voters. The match-ended payload MUST contain a ranked multi-player result shape derived from players that remain active in the match at completion.
 
 #### Scenario: Last active tank wins the round
 
@@ -139,42 +139,72 @@ A multiplayer round SHALL end when one active tank remains or no active tanks re
 - **THEN** roundWinnerId is p4
 - **THEN** the room stops advancing tank movement, reload timers, and projectiles until the next transition condition is met
 
-#### Scenario: Non-final round waits for all player slots ready
+#### Scenario: Non-final round waits for current active player slots ready
 
 - **WHEN** capacity 4 room Alpha is round-over on round 1 of 3
-- **WHEN** only p1, p2, and p3 emit client:room-ready
+- **WHEN** Alpha's current active roster is p1, p3, and p4 because p2 left during gameplay
+- **WHEN** only p1 and p3 emit client:room-ready
 - **THEN** the room remains round-over
 - **WHEN** p4 emits client:room-ready
 - **THEN** the server starts round 2 on the same map
-- **THEN** all four player slots are active for the new round
+- **THEN** p1, p3, and p4 are active for the new round
+- **THEN** p2 is not required to ready and is not restored as an active tank
 
 #### Scenario: Tied top score enters map voting
 
 - **WHEN** capacity 4 room Alpha completes the final round of a map cycle
+- **WHEN** Alpha's current active roster is p1, p3, and p4 because p2 left during gameplay
 - **WHEN** p1 and p3 are tied for highest score
 - **THEN** the room does not emit server:match-ended
 - **THEN** the authoritative GameState status becomes map-vote
-- **THEN** required map voters are p1, p2, p3, and p4
+- **THEN** required map voters are p1, p3, and p4
 
 #### Scenario: Unique score leader emits ranked result
 
 - **WHEN** capacity 6 room Alpha completes the final round of a map cycle
-- **WHEN** p5 has the unique highest final score
+- **WHEN** p5 has the unique highest final score among the current active roster
 - **THEN** the server sets room status to ended
 - **THEN** server:match-ended is emitted exactly once
 - **THEN** the payload identifies winnerPlayerId p5
-- **THEN** the payload includes finalScores for p1 through p6 and participant results ordered by score descending
+- **THEN** the payload includes finalScores and participant results for the current active roster ordered by score descending
 
-##### Example: ranked result ordering
+##### Example: ranked result ordering after a departure
 
-| Player | Final score | Expected placement |
-| ------ | ----------- | ------------------ |
-| p5 | 4 | 1 |
-| p2 | 3 | 2 |
-| p1 | 2 | 3 |
-| p3 | 2 | 3 |
-| p4 | 0 | 5 |
-| p6 | 0 | 5 |
+| Player | Presence at completion | Final score | Expected placement |
+| ------ | ---------------------- | ----------- | ------------------ |
+| p5 | active | 4 | 1 |
+| p1 | active | 2 | 2 |
+| p3 | active | 2 | 2 |
+| p4 | active | 0 | 4 |
+| p2 | departed | 3 | excluded |
+| p6 | departed | 0 | excluded |
+
+#### Scenario: Departed active player is excluded from later match result
+
+- **WHEN** p2 leaves room Alpha during gameplay
+- **WHEN** Alpha later emits server:match-ended
+- **THEN** p2 is absent from match-ended participants
+- **THEN** p2 is absent from finalScores
+- **THEN** remaining participant placements are computed from the current active roster
+
+
+<!-- @trace
+source: fix-multiplayer-disconnect-continue-room-cleanup
+updated: 2026-06-12
+code:
+  - server/lobby.ts
+  - src/App.tsx
+  - server/rooms.ts
+  - src/realtime/roomClient.ts
+  - server/gameLoop.ts
+  - src/realtime/lobbyClient.ts
+tests:
+  - src/realtime/__tests__/lobbyClient.test.ts
+  - server/__tests__/variablePlayerRoomsSpectators.test.ts
+  - server/__tests__/lobbyStaging.test.ts
+  - src/realtime/__tests__/roomClient.test.ts
+  - server/__tests__/roomGameLoop.test.ts
+-->
 
 ---
 ### Requirement: Browser Multiplayer Gameplay And Spectator Views
@@ -228,3 +258,98 @@ The project SHALL verify variable-player rooms and spectators through automated 
 - **THEN** the first four sessions show active player slots
 - **THEN** the fifth session shows spectator mode
 - **THEN** the canvas, scoreboard, room controls, and spectator information do not overlap on desktop or narrow viewports
+
+---
+### Requirement: Four-Map Catalog Supports Variable-Player Gameplay
+
+The multiplayer game SHALL preserve training-yard, crossfire, fortress-grid, and split-field as required starter map packages for variable-player gameplay. Every playable map package exposed to gameplay MUST define serializable p1 through p6 spawn definitions and obstacle definitions. Capacity 4, capacity 5, and capacity 6 room gameplay MUST be able to start on any validated package map without missing tanks, missing scores, missing inputs, or missing spawn positions. Valid additional package maps MUST be able to extend the catalog without requiring a hard-coded MapId union update.
+
+#### Scenario: Map package catalog contains required starter maps
+
+- **WHEN** the validated map package catalog is loaded
+- **THEN** the starter map ids include training-yard, crossfire, fortress-grid, and split-field
+- **THEN** every starter map has a display name and difficulty
+- **THEN** every starter map has serializable arena, spawn, and obstacle data
+- **THEN** no invalid package map id appears in the validated supported map ids
+
+#### Scenario: Additional valid package map extends catalog
+
+- **WHEN** the validated map package catalog includes desert-base
+- **THEN** supported map ids include desert-base
+- **THEN** desert-base has a display name and difficulty
+- **THEN** desert-base has serializable arena, spawn, and obstacle data
+- **THEN** variable-player gameplay treats desert-base as a playable map
+
+#### Scenario: Every playable map supports six player spawns
+
+- **WHEN** a capacity 6 room starts gameplay on each validated map package
+- **THEN** p1, p2, p3, p4, p5, and p6 each receive a tank spawn position and rotation
+- **THEN** no spawned tank overlaps a missing spawn definition
+- **THEN** the broadcast GameState contains six tank records and six score records
+
+#### Scenario: Partial-capacity gameplay starts on package maps
+
+- **WHEN** room Alpha has capacity 4 and starts gameplay with current participants Alice and Bob
+- **WHEN** Alpha setup selectedStartingMapId is split-field
+- **THEN** the initial active player ids are p1 and p2
+- **THEN** the initial GameState currentMapId is split-field
+- **THEN** p3 and p4 remain available for later pending-player promotion
+- **THEN** no p5 or p6 tank, score, input, ready voter, or map voter exists before a later capacity change, which is outside current room rules
+
+#### Scenario: Local practice uses package-backed map choices without multiplayer roles
+
+- **WHEN** the user opens Local Practice setup
+- **THEN** the starting map choices include training-yard, crossfire, fortress-grid, and split-field
+- **THEN** the starting map choices include any valid additional package map accepted by the local catalog
+- **WHEN** the user starts Local Practice on fortress-grid
+- **THEN** the local GameState uses p1 and p2 only
+- **THEN** no multiplayer pending-player or spectator role is required for local practice
+
+#### Scenario: Match result keeps selected ending map id
+
+- **WHEN** a multiplayer match ends on split-field
+- **THEN** server:match-ended contains endingMapId split-field
+- **THEN** finalScores and participants remain derived from the current active roster
+- **THEN** the package-backed map catalog does not change ranked participant placement rules
+
+<!-- @trace
+source: add-map-package-loader
+updated: 2026-06-13
+code:
+  - src/game/types.ts
+  - public/maps/catalog.json
+  - server/matchRecords.ts
+  - src/game/maps.ts
+  - src/RecentMatchRecordsPanel.tsx
+  - server/rooms.ts
+  - src/App.tsx
+  - public/maps/desert-base/map.json
+  - src/game/mapPackageSchema.ts
+  - public/maps/fortress-grid/map.json
+  - public/maps/split-field/map.json
+  - src/realtime/lobbyClient.ts
+  - src/realtime/events.ts
+  - src/realtime/roomClient.ts
+  - src/game/render.ts
+  - public/maps/crossfire/map.json
+  - public/maps/training-yard/map.json
+  - server/events.ts
+  - src/styles.css
+  - server/gameLoop.ts
+  - server/realtime.ts
+  - server/lobby.ts
+tests:
+  - src/game/__tests__/mapPackageSchema.test.ts
+  - src/game/__tests__/mapVoting.test.ts
+  - server/__tests__/variablePlayerRoomsSpectators.test.ts
+  - src/realtime/__tests__/events.test.ts
+  - server/__tests__/lobbyStaging.test.ts
+  - server/__tests__/realtimeServer.test.ts
+  - src/realtime/__tests__/roomClient.test.ts
+  - src/__tests__/recentMatchRecordsPanel.test.tsx
+  - src/realtime/__tests__/lobbyClient.test.ts
+  - src/game/__tests__/render.test.ts
+  - server/__tests__/roomGameLoop.test.ts
+  - server/__tests__/matchRecords.test.ts
+  - src/game/__tests__/matchFlow.test.ts
+-->

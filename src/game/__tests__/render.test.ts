@@ -5,7 +5,9 @@ import { renderGame } from "../render";
 
 type CanvasCallLog = {
   arc: Array<[number, number]>;
+  drawImage: Array<[CanvasImageSource, number, number, number, number]>;
   fillText: string[];
+  fillRect: Array<[number, number, number, number]>;
   translate: Array<[number, number]>;
 };
 
@@ -70,12 +72,31 @@ describe("renderGame", () => {
       ]),
     );
   });
+
+  it("draws an optional package background before gameplay obstacles", () => {
+    const state = createConfiguredMatch(3, "desert-base");
+    const ctx = createCanvasContextMock();
+    const background = { width: 960, height: 640 } as unknown as CanvasImageSource;
+
+    renderGame(ctx, state, { background });
+
+    const calls = getCanvasCalls(ctx);
+    expect(calls.drawImage).toEqual([[background, 0, 0, state.arena.width, state.arena.height]]);
+    expect(calls.fillRect).toContainEqual([
+      state.obstacles[0].position.x,
+      state.obstacles[0].position.y,
+      state.obstacles[0].size.x,
+      state.obstacles[0].size.y,
+    ]);
+  });
 });
 
 function createCanvasContextMock(): CanvasRenderingContext2D {
   const callLog: CanvasCallLog = {
     arc: [],
+    drawImage: [],
     fillText: [],
+    fillRect: [],
     translate: [],
   };
   const calls = {
@@ -84,8 +105,19 @@ function createCanvasContextMock(): CanvasRenderingContext2D {
     },
     beginPath: () => undefined,
     clearRect: () => undefined,
+    drawImage: (
+      image: CanvasImageSource,
+      dx: number,
+      dy: number,
+      dw: number,
+      dh: number,
+    ) => {
+      callLog.drawImage.push([image, dx, dy, dw, dh]);
+    },
     fill: () => undefined,
-    fillRect: () => undefined,
+    fillRect: (x: number, y: number, width: number, height: number) => {
+      callLog.fillRect.push([x, y, width, height]);
+    },
     fillText: (text: string) => {
       callLog.fillText.push(text);
     },
@@ -115,7 +147,9 @@ function createCanvasContextMock(): CanvasRenderingContext2D {
 
 function getCanvasCalls(ctx: CanvasRenderingContext2D): {
   arc: Array<[number, number]>;
+  drawImage: Array<[CanvasImageSource, number, number, number, number]>;
   fillText: string[];
+  fillRect: Array<[number, number, number, number]>;
   translate: Array<[number, number]>;
 } {
   return (ctx as unknown as { __calls: CanvasCallLog }).__calls;
